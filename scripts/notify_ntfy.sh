@@ -48,6 +48,17 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 0
 fi
 
+# NTFY_DEDUPE_KEY: only the first caller per key sends (atomic mkdir marker on
+# the shared FS); later ones exit silently. An array of N tasks failing the
+# same way used to push N alerts (2026-10-23). Fails open: if the marker dir
+# can't be created at all, send anyway rather than lose the alert.
+if [[ -n "${NTFY_DEDUPE_KEY:-}" ]]; then
+    DEDUPE_DIR="${NTFY_DEDUPE_DIR:-/cl_tmp/${USER:-unknown}/.ntfy_dedupe}"
+    if mkdir -p "$DEDUPE_DIR" 2>/dev/null; then
+        mkdir "${DEDUPE_DIR}/${NTFY_DEDUPE_KEY//[^A-Za-z0-9_.-]/_}" 2>/dev/null || exit 0
+    fi
+fi
+
 # -4 + --retry: ntfy.sh round-robins across several backend IPs, at least
 # one of which is routinely unreachable from this HPC (confirmed real
 # incident, 2026-09-21: a bare `curl --max-time 10` with no retry hit a

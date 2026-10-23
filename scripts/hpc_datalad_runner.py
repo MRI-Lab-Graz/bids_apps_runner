@@ -417,8 +417,10 @@ fi
         # shared _notify_failure() function/best-effort curl call for both
         # signals closes that gap without needing separate wiring per case.
         notify_cmd = (
+            'NTFY_DEDUPE_KEY="${SLURM_ARRAY_JOB_ID}" '
             '"%s" "%s (%s) task failed" '
-            '"sub-${SUBJECT_LABEL} (task $SLURM_ARRAY_TASK_ID) on $(hostname): $1" '
+            '"sub-${SUBJECT_LABEL} (task $SLURM_ARRAY_TASK_ID) on $(hostname): $1 '
+            '[first failure of array ${SLURM_ARRAY_JOB_ID}; further failures not pushed -- check sacct]" '
             'high x >/dev/null 2>&1 || true'
         ) % (self._notify_script_path(), self._app_name, self.dataset_id)
         return (
@@ -990,8 +992,10 @@ fi
         # alone misses a SLURM --time timeout (SIGTERM, not a failing
         # command), so both traps share one notify function.
         notify_cmd = (
+            'NTFY_DEDUPE_KEY="${SLURM_ARRAY_JOB_ID}" '
             '"%s" "%s subregions (%s) task failed" '
-            '"${TIMEPOINT} (task $SLURM_ARRAY_TASK_ID) on $(hostname): $1" '
+            '"${TIMEPOINT} (task $SLURM_ARRAY_TASK_ID) on $(hostname): $1 '
+            '[first failure of array ${SLURM_ARRAY_JOB_ID}; further failures not pushed -- check sacct]" '
             'high x >/dev/null 2>&1 || true'
         ) % (self._notify_script_path(), self._app_name, self.dataset_id)
         return (
