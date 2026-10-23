@@ -80,6 +80,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "display_name": "MRIQC",
         "docs_url": "https://mriqc.readthedocs.io/",
         "container_match_names": ["mriqc"],
+        "input_datatypes": ["anat", "func", "dwi"],
         "supports_nipreps_resource_flags": True,
         "auto_options": ["--no-sub"],
         "supports_datalad_self_fetch": True,
@@ -94,6 +95,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "display_name": "fMRIPrep",
         "docs_url": "https://fmriprep.org/",
         "container_match_names": ["fmriprep"],
+        "input_datatypes": ["anat"],
         "supports_nipreps_resource_flags": True,
         "supports_datalad_self_fetch": False,
         "recommended_hpc": {
@@ -370,6 +372,15 @@ def required_datatypes_for_app(app_name: str) -> Optional[List[str]]:
     scripts/submit_bids_cohort.sh already have the resolved app_name
     (bids_app.app_name / common.pipeline_app_name) in hand."""
     return CATALOG.get(str(app_name or "").strip().lower(), {}).get("required_datatypes")
+
+
+def input_datatypes_for_app(app_name: str) -> Optional[List[str]]:
+    """Datatypes of which a subject needs at least one image file for the app
+    to have anything to process (the cohort submit-time precondition, see
+    scripts/filter_subjects_by_input.py), or None if undeclared -- callers
+    must not filter then. Distinct from required_datatypes, which scopes
+    prefetch."""
+    return CATALOG.get(str(app_name or "").strip().lower(), {}).get("input_datatypes")
 
 
 def _sinfo_partition_gres(partition: str) -> Optional[List[str]]:

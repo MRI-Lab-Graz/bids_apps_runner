@@ -1205,18 +1205,22 @@ cmd_submit() {
                 warn "[$DS] Input not cloned at ${input_clone} – run setup first"
                 failed=$((failed + 1)); continue
             fi
+            log "[$DS] Building subject list..."
+            run bash -c "ls -d ${input_clone}/sub-*/ 2>/dev/null \
+                | xargs -I{} basename {} \
+                | sort > ${subj_list}" \
+                || { warn "[$DS] Failed to build subject list"; failed=$((failed + 1)); continue; }
+            # Contract: only subjects with image input for this app get an
+            # array task (beh-only subjects made ds003823 MRIQC tasks fail).
+            # Before the pilot pick, so the pilot can't draw a dud.
+            if ! $DRY_RUN; then
+                python3 "${SCRIPT_DIR}/filter_subjects_by_input.py" "$input_clone" "$subj_list" "$APP_NAME" \
+                    || { warn "[$DS] No subject has input for '${APP_NAME}' -- skipping"; rm -f "$subj_list"; failed=$((failed + 1)); continue; }
+            fi
             if $PILOT; then
                 log "[$DS] Picking 1 random subject for pilot..."
-                run bash -c "ls -d ${input_clone}/sub-*/ 2>/dev/null \
-                    | xargs -I{} basename {} \
-                    | shuf -n 1 > ${subj_list}" \
+                run shuf -n 1 -o "$subj_list" "$subj_list" \
                     || { warn "[$DS] Failed to build pilot subject list"; failed=$((failed + 1)); continue; }
-            else
-                log "[$DS] Building subject list..."
-                run bash -c "ls -d ${input_clone}/sub-*/ 2>/dev/null \
-                    | xargs -I{} basename {} \
-                    | sort > ${subj_list}" \
-                    || { warn "[$DS] Failed to build subject list"; failed=$((failed + 1)); continue; }
             fi
         fi
 
