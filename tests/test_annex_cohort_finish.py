@@ -130,6 +130,21 @@ def test_root_entries_are_regular_files_and_annexed_symlinks_only(ds):
     assert _root_entries(ds) == ["dataset_description.json", "group_report.txt"]
 
 
+def test_root_entries_include_annexed_dotfile_symlinks_only(ds):
+    # 2026-10-23: .bidsignore was an annexed (locked, read-only) symlink in
+    # many output datasets; skipping every dotfile left it locked, so each
+    # fMRIPrep/MRIQC task died with `PermissionError: /output/.bidsignore`
+    # after ~1h of work. Annexed dotfiles must be unlocked like any root
+    # file; plain git-tracked dotfiles and dot-directories must not.
+    os.symlink(".git/annex/objects/GM/gX/MD5E-s104--ab/MD5E-s104--ab", ds / ".bidsignore")
+    (ds / ".gitattributes").write_text("x")
+    (ds / ".datalad").mkdir()
+    os.symlink("/somewhere/else", ds / ".elsewhere")
+    (ds / "dataset_description.json").write_text("x")
+
+    assert _root_entries(ds) == [".bidsignore", "dataset_description.json"]
+
+
 def test_entries_for_a_name_with_no_output_is_empty(ds):
     assert _entries(ds, "sub-99") == []
 

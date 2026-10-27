@@ -28,17 +28,21 @@ annex_entries_for_names() {
 }
 
 # annex_root_entries DATASET
-# Non-hidden regular files and ANNEXED symlinks (target inside
-# .git/annex/objects) directly in the dataset root -- dataset_description.json,
-# group reports, ... BIDS apps write these next to the per-subject directories,
-# so a per-subject scope alone misses them. Symlinks that point elsewhere are
-# deliberately excluded: 134's root holds `fsaverage -> /usr/local/freesurfer/...`,
-# a link out of the dataset, which is neither something to unlock nor to commit.
-# Assumes output datasets annex everything but dotfiles (no text2git /
-# annex.largefiles rule), as every dataset this pipeline creates does.
+# Regular files (non-hidden) and ANNEXED symlinks (target inside
+# .git/annex/objects, hidden or not) directly in the dataset root --
+# dataset_description.json, group reports, .bidsignore ... BIDS apps write
+# these next to the per-subject directories, so a per-subject scope alone
+# misses them. Annexed dotfiles count: .bidsignore is a locked annex symlink
+# in many output datasets, and leaving it locked made every fMRIPrep/MRIQC
+# task die with PermissionError at the very end (2026-10-23). Hidden regular
+# files (.gitattributes) and dot-directories stay out. Symlinks that point
+# elsewhere are deliberately excluded: 134's root holds
+# `fsaverage -> /usr/local/freesurfer/...`, a link out of the dataset, which
+# is neither something to unlock nor to commit.
 annex_root_entries() {
-    find "$1" -mindepth 1 -maxdepth 1 ! -name '.*' \
-        \( -type f -o \( -type l -lname '*.git/annex/objects/*' \) \) -printf '%f\n'
+    find "$1" -mindepth 1 -maxdepth 1 \
+        \( \( ! -name '.*' -type f \) -o \
+           \( -type l -lname '*.git/annex/objects/*' \) \) -printf '%f\n'
 }
 
 # annex_schedule_batch DATASET NAMES_FILE SBATCH_SCRIPT [--root-files] [--extra PATH]...
