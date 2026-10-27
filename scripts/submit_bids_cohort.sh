@@ -333,8 +333,11 @@ check_output_clone_fresh() {
 # submission on sinfo being flaky.
 pick_idle_node() {
     local partition="$1"
-    sinfo -p "$partition" -N --noheader --format="%N %C" 2>/dev/null \
-        | awk '{split($2,c,"/"); alloc=c[1]; total=c[4]; if (total+0>0) print alloc/total, $1}' \
+    # Only nodes that can take work: a drained node looks "least loaded"
+    # (nothing runs on it) and pinning to it left every finish job pending
+    # with ReqNodeNotAvail forever (IT010131, 2026-10-23).
+    sinfo -p "$partition" -N --noheader --format="%N %C %t" 2>/dev/null \
+        | awk '$3 ~ /^(idle|mix|alloc)$/ {split($2,c,"/"); alloc=c[1]; total=c[4]; if (total+0>0) print alloc/total, $1}' \
         | sort -n \
         | head -1 \
         | awk '{print $2}'
