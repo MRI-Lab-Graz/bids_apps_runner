@@ -927,6 +927,18 @@ prefetch_cohort_subjects() {
 # Path a given batch's subject-list file would live at, whether or not it's
 # actually been created yet -- callers check -f themselves. batch_idx is
 # 1-based, zero-padded to 2 digits (matches the awk splitter in cmd_submit).
+# --resume reuses an existing subject list, so it must be re-filtered for image
+# input too. If that drops anyone, the batch splits made from the unfiltered
+# list are stale: delete them so the normal path re-splits the filtered list.
+refilter_resumed_list() {
+    local input_clone="$1" subj_list="$2" app_name="$3" before after
+    before=$(wc -l < "$subj_list")
+    python3 "${SCRIPT_DIR}/filter_subjects_by_input.py" "$input_clone" "$subj_list" "$app_name" || return 1
+    after=$(wc -l < "$subj_list")
+    [[ "$after" -lt "$before" ]] && rm -f "${subj_list%.txt}"_batch[0-9][0-9].txt
+    return 0
+}
+
 _batch_subj_list() {
     local ds="$1" subj_list_suffix="$2" batch_idx="$3"
     echo "${SUBJ_LISTS_DIR}/${ds}_subjects${subj_list_suffix}_batch$(printf '%02d' "$batch_idx").txt"
@@ -1203,6 +1215,10 @@ cmd_submit() {
         # Build subject list from pre-cloned dataset (reads BIDS directory names)
         if [[ -f "$subj_list" ]] && $RESUME; then
             log "[$DS] Subject list exists, skipping (--resume)"
+            if ! $DRY_RUN && ! $PILOT; then
+                refilter_resumed_list "$input_clone" "$subj_list" "$APP_NAME" \
+                    || { warn "[$DS] No subject has input for '${APP_NAME}' -- skipping"; failed=$((failed + 1)); continue; }
+            fi
         else
             if [[ ! -d "$input_clone" ]]; then
                 warn "[$DS] Input not cloned at ${input_clone} – run setup first"
