@@ -80,7 +80,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "display_name": "MRIQC",
         "docs_url": "https://mriqc.readthedocs.io/",
         "container_match_names": ["mriqc"],
-        "input_datatypes": ["anat", "func", "dwi"],
+        "input_datatypes": ["anat", "func"],
         "supports_nipreps_resource_flags": True,
         "auto_options": ["--no-sub"],
         "supports_datalad_self_fetch": True,
