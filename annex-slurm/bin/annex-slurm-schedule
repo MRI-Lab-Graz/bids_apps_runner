@@ -11,11 +11,55 @@ while [[ "${1:-}" == "-o" ]]; do
 done
 [[ "${1:-}" == "--" ]] && shift
 
+# `git annex unlock` compares index against worktree, so on a repo with
+# keys-DB drift it hangs even for one file (2026-10-29, ds003823 MRIQC: 20-30
+# min at 0% CPU, on login and compute node alike). Bound it; once it has
+# timed out the repo is known-bad, so unlock the rest ourselves: replace each
+# annexed symlink with a writable copy of its object. annex-slurm-finish
+# re-annexes regular files from the known path via calckey/setkey, never from
+# the real index, so it accepts the result.
+ANNEX_UNLOCK_TIMEOUT="${ANNEX_UNLOCK_TIMEOUT:-60}"
+git_unlock_hung=false
+
+# Copy an annexed symlink's object over it. A broken link (object missing) is
+# left alone -- there is nothing to copy and the array will rewrite it.
+manual_unlock() {
+    local link="$1" tmp
+    [[ "$(readlink -- "$link")" == *.git/annex/objects/* ]] || return 0
+    tmp="${link}.unlock.$$"
+    if cp -L -- "$link" "$tmp" 2>/dev/null; then
+        chmod u+w -- "$tmp" && mv -f -- "$tmp" "$link"
+    else
+        rm -f -- "$tmp"
+    fi
+}
+
+unlock_path() {
+    local p="$1" link
+    if ! $git_unlock_hung; then
+        # Only symlinks are locked annexed content; a regular file needs
+        # nothing, and a directory is unlocked recursively by git.
+        [[ -d "$p" && ! -L "$p" ]] || [[ -L "$p" ]] || return 0
+        if timeout --kill-after=5 "$ANNEX_UNLOCK_TIMEOUT" git annex unlock -- "$p" 2>/dev/null; then
+            return 0
+        fi
+        git_unlock_hung=true
+        echo "annex-slurm-schedule: git annex unlock did not finish in ${ANNEX_UNLOCK_TIMEOUT}s -- unlocking by copy from here on" >&2
+    fi
+    if [[ -L "$p" ]]; then
+        manual_unlock "$p"
+    elif [[ -d "$p" ]]; then
+        while IFS= read -r -d '' link; do
+            manual_unlock "$link"
+        done < <(find "$p" -type l -lname '*.git/annex/objects/*' -print0)
+    fi
+}
+
 for p in "${paths[@]}"; do
     # New output paths -- not yet on disk, or on disk but never annexed
     # (confirmed real case: a path that exists but was never tracked, e.g.
     # a previous partial run) -- have nothing to unlock; not an error.
-    [[ -e "$p" ]] && git annex unlock -- "$p" 2>/dev/null || true
+    [[ -e "$p" || -L "$p" ]] && unlock_path "$p" || true
 done
 
 exec sbatch "$@"
