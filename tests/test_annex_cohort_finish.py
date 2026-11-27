@@ -139,6 +139,35 @@ def test_entries_for_name_with_only_freesurfer_output_are_found(ds):
     assert _entries(ds, "sub-01") == ["sourcedata/freesurfer/sub-01"]
 
 
+def test_entries_include_nested_derivatives_dataset_subject_outputs(ds):
+    # QSIRecon writes its results to derivatives/qsirecon-<spec>/sub-X/..., not to
+    # a root-level sub-X (2026-11-27: only 14 shallow files were committed and
+    # 8.6 GB of connectomes/SIFT2 weights stayed on the HPC clone). Same exact /
+    # .* / _* rule as the root, so sub-01 does not swallow sub-010.
+    nested = ds / "derivatives" / "qsirecon-MRtrix3_fork-SS3T_act-HSVS"
+    for name in ("sub-01", "sub-010", "sub-02"):
+        (nested / name).mkdir(parents=True)
+    (nested / "sub-01_ses-1.html").write_text("x")
+    (nested / "sub-010_ses-1.html").write_text("x")
+    (ds / "sub-01").mkdir()
+    assert _entries(ds, "sub-01") == [
+        "derivatives/qsirecon-MRtrix3_fork-SS3T_act-HSVS/sub-01",
+        "derivatives/qsirecon-MRtrix3_fork-SS3T_act-HSVS/sub-01_ses-1.html",
+        "sub-01",
+    ]
+
+
+def test_finish_commits_nested_derivatives_output_of_a_subject(run, ds):
+    nested = "derivatives/qsirecon-X/sub-01/ses-1/dwi"
+    _touch(ds, "sub-01/anat/a.nii.gz", f"{nested}/sub-01_connectivity.mat",
+           "derivatives/qsirecon-X/sub-02/ses-1/dwi/other.mat")
+    proc, calls = run()
+    assert proc.returncode == 0, proc.stderr
+    joined = " ".join(calls)
+    assert f"{nested}/sub-01_connectivity.mat" in joined
+    assert "sub-02" not in joined
+
+
 def test_finish_commits_freesurfer_output_of_a_subject(run, ds):
     _touch(ds, "sub-01/anat/a.nii.gz", "sourcedata/freesurfer/sub-01/surf/lh.white",
            "sourcedata/freesurfer/sub-02/surf/lh.white")
@@ -209,6 +238,18 @@ def test_root_entries_are_regular_files_and_annexed_symlinks_only(ds):
     (ds / "sub-01").mkdir()
 
     assert _root_entries(ds) == ["dataset_description.json", "group_report.txt"]
+
+
+def test_root_entries_include_files_of_nested_derivatives_datasets(ds):
+    # derivatives/qsirecon-<spec>/ is a dataset of its own: its
+    # dataset_description.json sits next to the subject dirs, one level down.
+    nested = ds / "derivatives" / "qsirecon-X"
+    (nested / "sub-01").mkdir(parents=True)
+    (nested / "dataset_description.json").write_text("x")
+    (nested / ".bidsignore").write_text("x")  # hidden regular file: stays out, like at the root
+    (ds / "dataset_description.json").write_text("x")
+
+    assert _root_entries(ds) == ["dataset_description.json", "derivatives/qsirecon-X/dataset_description.json"]
 
 
 def test_root_entries_include_annexed_dotfile_symlinks_only(ds):

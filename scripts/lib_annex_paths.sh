@@ -28,6 +28,12 @@ annex_entries_for_names() {
             # Exact name only (not NAME.* / NAME_*), same sub-01 vs sub-010 rule.
             entry="sourcedata/freesurfer/${name}"
             [[ -e "$entry" || -L "$entry" ]] && printf '%s\n' "$entry"
+            # QSIRecon (and similar) write a nested dataset per workflow:
+            # derivatives/qsirecon-<spec>/NAME/... -- the real results, not at
+            # the root. Same exact / NAME.* / NAME_* rule. Missing -> no match.
+            for entry in derivatives/*/"$name" derivatives/*/"$name".* derivatives/*/"$name"_*; do
+                [[ -e "$entry" || -L "$entry" ]] && printf '%s\n' "$entry"
+            done
         done
     )
 }
@@ -48,6 +54,13 @@ annex_root_entries() {
     find "$1" -mindepth 1 -maxdepth 1 \
         \( \( ! -name '.*' -type f \) -o \
            \( -type l -lname '*.git/annex/objects/*' \) \) -printf '%f\n'
+    # Files of each nested dataset under derivatives/ (QSIRecon's
+    # dataset_description.json sits next to its subject dirs, one level down).
+    # Same rule as the root; hidden regular files and directories stay out.
+    [[ -d "$1/derivatives" ]] && find "$1/derivatives" -mindepth 2 -maxdepth 2 \
+        \( \( ! -name '.*' -type f \) -o \
+           \( -type l -lname '*.git/annex/objects/*' \) \) -printf 'derivatives/%P\n'
+    true
 }
 
 # annex_schedule_batch DATASET NAMES_FILE SBATCH_SCRIPT [--root-files] [--extra PATH]...
