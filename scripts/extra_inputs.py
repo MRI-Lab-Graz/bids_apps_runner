@@ -77,7 +77,8 @@ def main(argv):
         targets, missing = get_targets(s["get"], s["clone"], _read(rest[1]))
         for m in missing:
             print(f"WARN: '{m}' not found in extra input '{s['name']}' (skipping)", file=sys.stderr)
-        print("\n".join(targets))
+        for t in targets:
+            print(t)
     return 0
 
 

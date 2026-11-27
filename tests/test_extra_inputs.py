@@ -74,6 +74,25 @@ def test_cli_filter_rewrites_list_and_fails_when_nothing_left(tmp_path):
     assert run().returncode == 1
 
 
+def test_cli_targets_prints_nothing_when_no_path_exists(tmp_path):
+    # A blank line would reach the shell as ONE empty target, defeating its
+    # "nothing to fetch" guard and running `datalad get ''`.
+    import json
+
+    (tmp_path / "in" / "019_Poly_fmriprep").mkdir(parents=True)
+    cfg = tmp_path / "c.json"
+    cfg.write_text(json.dumps(_cfg() | {"paths": {"shared_input_base": str(tmp_path / "in")}}))
+    lst = tmp_path / "subj.txt"
+    lst.write_text("sub-01\n")
+    out = subprocess.run(
+        [sys.executable, str(SCRIPTS / "extra_inputs.py"), "targets", str(cfg), "019_Poly", "fmriprep", str(lst)],
+        capture_output=True, text=True,
+    )
+    assert out.returncode == 0
+    assert out.stdout == ""
+    assert "WARN" in out.stderr
+
+
 def test_array_script_binds_extra_input_read_only(tmp_path):
     cfg = {
         "paths": {"shared_input_base": "/cl_tmp/in", "shared_output_base": "/cl_tmp/out",
