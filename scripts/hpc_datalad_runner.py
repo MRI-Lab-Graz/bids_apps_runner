@@ -82,7 +82,7 @@ _MEM_UNIT_TO_GB = {"K": 1 / (1024 * 1024), "M": 1 / 1024, "G": 1, "T": 1024}
 
 _NPROCS_ALIASES = ("--nprocs", "--n_procs", "--n-procs", "--n_cpus", "--n-cpus", "-n-cpus")
 _OMP_ALIASES = ("--omp-nthreads", "--omp_nthreads", "--ants-nthreads")
-_MEM_ALIASES = ("--mem", "--mem_gb", "--mem-gb")
+_MEM_ALIASES = ("--mem", "--mem_gb", "--mem-gb", "--mem-mb", "--mem_mb")
 
 
 def _has_flag(options, aliases) -> bool:
@@ -103,6 +103,12 @@ def _mem_to_gb(mem: str) -> int:
     value, unit = match.groups()
     gb = float(value) * _MEM_UNIT_TO_GB.get(unit or "M", 1 / 1024)
     return max(1, round(gb))
+
+
+def _mem_to_mb(mem: str) -> int:
+    """SLURM --mem value to MB, minus 2 GB the container keeps for its own
+    overhead (an --mem-mb equal to the whole allocation risks an OOM kill)."""
+    return max(1024, _mem_to_gb(mem) * 1024 - 2048)
 
 
 def _infer_execution_adapter(bids_app: Dict, container_ref: str) -> str:
@@ -769,7 +775,10 @@ echo "run.py finished for sub-${{SUBJECT_LABEL}}"
             if not _has_flag(options, _OMP_ALIASES):
                 options.append(f"--omp-nthreads={cpus}")
             if not _has_flag(options, _MEM_ALIASES):
-                options.append(f"--mem={mem_gb}")
+                if profile.get("mem_unit") == "mb":
+                    options.append(f"--mem-mb={_mem_to_mb(self.hpc.get('mem', '32G'))}")
+                else:
+                    options.append(f"--mem={mem_gb}")
 
             # --nprocs/--omp-nthreads alone are not always sufficient: some
             # underlying libraries (e.g. AFNI, invoked by nipype's afni

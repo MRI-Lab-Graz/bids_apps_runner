@@ -36,7 +36,7 @@ def test_xcp_d_profile_resolves_from_container_name():
     assert profile["name"] == "xcp_d"
 
 
-def test_xcp_d_profile_adds_no_unverified_resource_flags():
-    # xcp_d 26.3.0 takes --mem-mb, not --mem: the NiPreps flags would emit
-    # --mem=<GB> and fail every task at startup.
-    assert not app_profiles.CATALOG["xcp_d"]["supports_nipreps_resource_flags"]
+def test_xcp_d_profile_uses_mem_mb():
+    # xcp_d 26.3.0 takes --mem-mb only (no --mem): memory must be sent in MB.
+    prof = app_profiles.CATALOG["xcp_d"]
+    assert prof["supports_nipreps_resource_flags"] and prof["mem_unit"] == "mb"

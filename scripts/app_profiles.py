@@ -34,6 +34,10 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "docs_url": "https://bids-apps.neuroimaging.io/",
     "container_match_names": [],
     "supports_nipreps_resource_flags": False,
+    # Unit of the memory flag the app takes: "gb" -> --mem=<GB> (MRIQC), "mb" ->
+    # --mem-mb=<MB>. fMRIPrep/QSIPrep/QSIRecon/XCP-D parse a bare number as MB
+    # (checked against each container's --help); sending GB meant e.g. 32 MB.
+    "mem_unit": "gb",
     "auto_options": [],
     "execution_adapter_default": "",
     "execution_adapter_aliases": {},
@@ -92,6 +96,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         },
     },
     "fmriprep": {
+        "mem_unit": "mb",
         "display_name": "fMRIPrep",
         "docs_url": "https://fmriprep.org/",
         "container_match_names": ["fmriprep"],
@@ -106,6 +111,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         },
     },
     "qsiprep": {
+        "mem_unit": "mb",
         "display_name": "QSIPrep",
         "docs_url": "https://qsiprep.readthedocs.io/",
         "container_match_names": ["qsiprep"],
@@ -119,6 +125,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         },
     },
     "qsiprep_cpu": {
+        "mem_unit": "mb",
         "display_name": "QSIPrep (CPU)",
         "docs_url": "https://qsiprep.readthedocs.io/",
         # Empty on purpose: container/auto-detection should still resolve a
@@ -142,6 +149,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         },
     },
     "qsirecon": {
+        "mem_unit": "mb",
         "display_name": "QSIRecon",
         "docs_url": "https://qsirecon.readthedocs.io/",
         "container_match_names": ["qsirecon"],
@@ -158,14 +166,12 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "display_name": "XCP-D",
         "docs_url": "https://xcp-d.readthedocs.io/",
         "container_match_names": ["xcp_d", "xcp-d"],
-        # Resource flags OFF on purpose. Checked against xcp_d 26.3.0 --help:
-        # --nprocs and --omp-nthreads match, but memory is --mem-mb (MB), not
-        # --mem (GB), and the NiPreps convention would emit --mem=<GB>, which
-        # argparse rejects as ambiguous. Pass all three in bids_app.options
-        # (e.g. --nprocs=4 --omp-nthreads=4 --mem-mb=15000). XCP-D also
-        # REQUIRES --mode {abcd,hbcd,linc,nichart,none}; no default is set
-        # here because the choice changes the processing.
-        "supports_nipreps_resource_flags": False,
+        # Verified against xcp_d 26.3.0 --help: --nprocs and --omp-nthreads
+        # match; memory is --mem-mb only (no --mem), hence mem_unit "mb".
+        # XCP-D also REQUIRES --mode {abcd,hbcd,linc,nichart,none}; no default
+        # is set here because the choice changes the processing.
+        "supports_nipreps_resource_flags": True,
+        "mem_unit": "mb",
         "recommended_hpc": {
             "partition": "hpc",
             "time": "02:00:00",

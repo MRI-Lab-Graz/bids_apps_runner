@@ -632,3 +632,39 @@ def test_subregion_generator_cleans_up_scratch_on_failure(tmp_path):
     notify_fn_body = script[notify_fn_start:notify_fn_end]
     assert 'rm -rf "${WORK_DIR}"' in notify_fn_body
     assert "${WORK_DIR:-}" in notify_fn_body
+
+
+# ── memory flag: unit differs per app (checked against each container's --help)
+
+
+def _mem_lines(container, app, options=(), mem="32G"):
+    cfg = _base_config()
+    cfg["paths"]["container"] = container
+    cfg["hpc"]["mem"] = mem
+    cfg["bids_app"] = {"app_name": app, "analysis_level": "participant",
+                       "output_dir_name": app, "options": list(options)}
+    script = hpc_datalad_runner.BidsAppComputeScriptGenerator(
+        cfg, "ds001", _write_subject_list(Path("/tmp"), ["sub-01"]), 1
+    ).generate_script()
+    return [l.strip(" \\") for l in script.splitlines() if "--mem" in l and "SBATCH" not in l]
+
+
+@pytest.mark.parametrize("container,app", [
+    ("/c/fmriprep_25.2.7.sif", "fmriprep"),
+    ("/c/qsiprep_26.2.0.sif", "qsiprep"),
+    ("/c/qsirecon_26.0.1.sif", "qsirecon"),
+    ("/c/xcp_d_26.3.0.sif", "xcp_d"),
+])
+def test_mb_apps_get_mem_mb_not_a_gb_number(container, app):
+    # fMRIPrep/QSIPrep/QSIRecon parse --mem as MB: --mem=32 meant 32 MB.
+    # Reserve 2 GB of the SLURM allocation for the container's own overhead.
+    assert _mem_lines(container, app) == ["--mem-mb=30720"]
+
+
+def test_mriqc_keeps_gb_flag():
+    assert _mem_lines("/c/mriqc_24.0.2.sif", "mriqc") == ["--mem=32"]
+
+
+@pytest.mark.parametrize("explicit", ["--mem=30000", "--mem-mb=15000", "--mem_mb=15000"])
+def test_explicit_memory_option_suppresses_the_auto_flag(explicit):
+    assert _mem_lines("/c/fmriprep_25.2.7.sif", "fmriprep", [explicit]) == [explicit]
