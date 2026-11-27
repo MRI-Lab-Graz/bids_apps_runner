@@ -7,13 +7,14 @@ reads QSIPrep output (main input) plus fMRIPrep's FreeSurfer output. Each entry:
     {"name": "fmriprep",
      "url_template": "ssh://datalad/<path>/{dataset_id}/fmriprep",
      "mount": "/fmriprep",
-     "get": ["dataset_description.json", "{subject}", "sourcedata/freesurfer/{subject}"]}
+     "get": ["dataset_description.json", "{subject}", "sourcedata/freesurfer/{subject}"],
+     "branch": "derivatives"}   # optional: branch the clone must follow
 
 The clone lives next to the main input clone as ``<input clone>_<name>`` and is
 bound read-only at ``mount``. ``{subject}`` expands to ``sub-<label>``.
 
 CLI (used by submit_bids_cohort.sh; pure path checks, no data is read):
-  list    CONFIG DS                 -> "name<TAB>url<TAB>clone" per entry
+  list    CONFIG DS                 -> "name<TAB>url<TAB>clone<TAB>branch" per entry
   filter  CONFIG DS SUBJECT_LIST    -> drop subjects absent in any extra input;
                                        exit 1 if none are left
   targets CONFIG DS NAME SUBJECT_LIST -> existing paths to `datalad get`, one
@@ -34,6 +35,7 @@ def specs(config, dataset_id):
             "clone": f"{main}_{e['name']}",
             "mount": e["mount"],
             "get": list(e.get("get") or []),
+            "branch": e.get("branch") or "",
         }
         for e in config.get("extra_inputs") or []
     ]
@@ -61,7 +63,7 @@ def main(argv):
     all_specs = specs(json.load(open(cfg_path)), ds)
     if cmd == "list":
         for s in all_specs:
-            print(f"{s['name']}\t{s['url']}\t{s['clone']}")
+            print(f"{s['name']}\t{s['url']}\t{s['clone']}\t{s['branch']}")
     elif cmd == "filter":
         subjects = _read(rest[0])
         for s in all_specs:

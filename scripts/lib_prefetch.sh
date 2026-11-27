@@ -64,6 +64,18 @@ prefetch_datalad_bin() {
     echo "datalad"
 }
 
+# checkout_branch_cmd BRANCH
+# Prints a shell fragment ("... && ") that puts the current clone on BRANCH,
+# fetched from origin; prints nothing for an empty BRANCH. Derivative inputs
+# (qsiprep/fmriprep output) are pushed to a `derivatives` branch, but a clone
+# made while that repo was still empty sits on master, so `update --how merge`
+# would merge an empty origin/master. Idempotent.
+checkout_branch_cmd() {
+    local b="$1"
+    [[ -n "$b" ]] || return 0
+    printf "git fetch -q origin '%s' && { git checkout -q '%s' 2>/dev/null || git checkout -q -b '%s' --track 'origin/%s'; } && " "$b" "$b" "$b" "$b"
+}
+
 # True when this host belongs to a SLURM cluster but the current process
 # has no allocation of its own -- i.e. a bare login/edge node. Mirrors
 # prism_local._on_bare_slurm_login_node() exactly, including its choice

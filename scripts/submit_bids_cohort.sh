@@ -204,6 +204,8 @@ resolve_config() {
     SUBJ_LISTS_DIR="$(cfg '.paths.subject_lists_dir')"
     OUTPUT_URL_TPL="$(cfg '.datalad.output_url_template')"
     UPDATE_INPUT="$(jq -r '.datalad.update_input // false' "$CONFIG")"
+    # Branch the main input clone must follow (derivative inputs: "derivatives").
+    INPUT_BRANCH="$(jq -r '.datalad.input_branch // ""' "$CONFIG")"
     # Support both new generic key and legacy openneuro_url_template
     INPUT_URL_TPL="$(cfg '.datalad.input_url_template // .datalad.openneuro_url_template // ""')"
 
@@ -669,7 +671,7 @@ cmd_setup() {
 
         # 1a. Clone extra input datasets (extra_inputs.py), next to the main one
         local ex_name ex_url ex_clone ex_failed=false
-        while IFS=$'\t' read -r ex_name ex_url ex_clone; do
+        while IFS=$'\t' read -r ex_name ex_url ex_clone _; do
             [[ -n "$ex_name" ]] || continue
             if [[ -d "${ex_clone}/.datalad" ]]; then
                 log "[$DS] Extra input '${ex_name}' already cloned at ${ex_clone}"
@@ -814,11 +816,12 @@ REMOTE_SCRIPT
 # login node. Must precede subject-list discovery, which reads this clone.
 update_main_input() {
     local ds="$1" input_clone="$2"
-    [[ "$UPDATE_INPUT" == "true" && -d "${input_clone}/.datalad" ]] || return 0
+    [[ "$UPDATE_INPUT" == "true" || -n "$INPUT_BRANCH" ]] || return 0
+    [[ -d "${input_clone}/.datalad" ]] || return 0
     PREFETCH_LOG_DIR="${LOG_DIR_BASE}/${ds}"
     mkdir -p "$PREFETCH_LOG_DIR" 2>/dev/null || true
     log "[$ds] Updating main input clone..."
-    run run_prefetch "${ds}_input" "cd '${input_clone}' && '$(prefetch_datalad_bin)' update --how merge" \
+    run run_prefetch "${ds}_input" "cd '${input_clone}' && $(checkout_branch_cmd "$INPUT_BRANCH")'$(prefetch_datalad_bin)' update --how merge" \
         || { warn "[$ds] Update of main input failed"; return 1; }
 }
 
@@ -828,7 +831,7 @@ filter_extra_inputs() {
 }
 
 prefetch_extra_inputs() {
-    local ds="$1" subj_list="$2" name url clone
+    local ds="$1" subj_list="$2" name url clone branch
     PREFETCH_LOG_DIR="${LOG_DIR_BASE}/${ds}"
     mkdir -p "$PREFETCH_LOG_DIR" 2>/dev/null || true
     local -a subj_ids
@@ -836,12 +839,12 @@ prefetch_extra_inputs() {
     local subj_targets="" s
     for s in "${subj_ids[@]}"; do subj_targets+="$(printf '%q ' "${s}/")"; done
 
-    while IFS=$'\t' read -r name url clone; do
+    while IFS=$'\t' read -r name url clone branch; do
         [[ -n "$name" ]] || continue
         log "[$ds] Updating + prefetching extra input '${name}'..."
         # Install the subject subdatasets (no content) first so nested get
         # paths exist on disk before they are checked below.
-        run run_prefetch "${ds}_${name}" "cd '${clone}' && '$(prefetch_datalad_bin)' update --how merge && '$(prefetch_datalad_bin)' get -n -r --recursion-limit 1 ${subj_targets}" \
+        run run_prefetch "${ds}_${name}" "cd '${clone}' && $(checkout_branch_cmd "$branch")'$(prefetch_datalad_bin)' update --how merge && '$(prefetch_datalad_bin)' get -n -r --recursion-limit 1 ${subj_targets}" \
             || { warn "[$ds] Update of extra input '${name}' failed"; return 1; }
         local -a targets
         mapfile -t targets < <(python3 "${SCRIPT_DIR}/extra_inputs.py" targets "$CONFIG" "$ds" "$name" "$subj_list")
