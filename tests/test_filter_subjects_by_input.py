@@ -44,6 +44,28 @@ def test_broken_annex_symlink_counts_as_present(tmp_path):
     assert kept == ["sub-1"]
 
 
+def test_uninstalled_subdataset_is_kept_not_dropped(bids):
+    # poly's datasets are one subdataset per subject; a not-yet-installed one is
+    # an EMPTY directory, so "no images here" cannot be told from "not looked at".
+    # Dropping it refused every study (2026-11-27 full-run launch: "no subject has
+    # anat images"). A directory WITH content but no images is still a real drop.
+    (bids / "sub-9999").mkdir()
+    kept, dropped = f.filter_subjects(bids, ["sub-9999", "sub-5012", "sub-7011"], ["anat", "func"])
+    assert kept == ["sub-9999", "sub-7011"]
+    assert dropped == ["sub-5012"]
+
+
+def test_cli_keeps_a_list_made_only_of_uninstalled_subdatasets(tmp_path):
+    for s in ("sub-1", "sub-2"):
+        (tmp_path / s).mkdir()
+    lst = tmp_path / "list.txt"
+    lst.write_text("sub-1\nsub-2\n")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "filter_subjects_by_input.py"),
+                        str(tmp_path), str(lst), "fmriprep"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert lst.read_text() == "sub-1\nsub-2\n"
+
+
 def test_cli_rewrites_list_and_refuses_when_empty(bids, tmp_path):
     lst = tmp_path / "subjects.txt"
     lst.write_text("sub-5012\nsub-7011\n")

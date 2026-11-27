@@ -28,10 +28,22 @@ def _has_image(d):
         return False
 
 
+def _uninstalled(d):
+    """An empty directory is a subdataset that is not installed yet (one subdataset
+    per subject): its images cannot be seen, so it cannot be judged."""
+    try:
+        return not any(True for _ in os.scandir(d))
+    except OSError:
+        return False
+
+
 def filter_subjects(bids_dir, subjects, datatypes):
     bids_dir = Path(bids_dir)
     kept, dropped = [], []
     for s in subjects:
+        if _uninstalled(bids_dir / s):  # keep: dropping it refused whole studies
+            kept.append(s)
+            continue
         roots = [bids_dir / s] + sorted(p for p in (bids_dir / s).glob("ses-*") if p.is_dir())
         ok = any(_has_image(r / dt) for r in roots for dt in datatypes)
         (kept if ok else dropped).append(s)
