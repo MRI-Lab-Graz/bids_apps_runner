@@ -974,6 +974,13 @@ prefetch_cohort_subjects() {
         fi
     fi
 
+    # BIDS apps refuse a root without dataset_description.json. In a derivative
+    # input (qsiprep/fmriprep output) it is an ANNEXED link, dangling until
+    # fetched; in a raw dataset it is a plain file and this is a no-op.
+    if [[ -e "${input_clone}/dataset_description.json" || -L "${input_clone}/dataset_description.json" ]]; then
+        targets_arr+=("dataset_description.json")
+    fi
+
     log "[$ds] Fetching content..."
     local prefetch_ok=false
     for attempt in 1 2 3; do

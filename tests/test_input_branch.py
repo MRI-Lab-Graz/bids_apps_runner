@@ -72,6 +72,15 @@ def test_extra_input_spec_carries_its_branch_and_list_prints_it(tmp_path):
     assert out[0].split("\t")[3] == "derivatives" and out[1].split("\t")[3] == ""
 
 
+def test_main_input_prefetch_also_fetches_root_dataset_description():
+    # A derivative input (qsiprep/fmriprep output) has dataset_description.json
+    # ANNEXED; fetching only sub-X/ left a dangling link and the app died with
+    # "'dataset_description.json' is missing from project root" (2026-11-27).
+    fn = SRC[SRC.find("prefetch_cohort_subjects() {") : SRC.find("# Path a given batch")]
+    assert 'targets_arr+=("dataset_description.json")' in fn
+    assert fn.find('targets_arr+=("dataset_description.json")') < fn.find('log "[$ds] Fetching content..."')
+
+
 def test_submit_script_applies_both_branches_before_update():
     assert 'INPUT_BRANCH="$(jq -r \'.datalad.input_branch // ""\'' in SRC
     main = SRC[SRC.find("update_main_input() {") : SRC.find("filter_extra_inputs() {")]
