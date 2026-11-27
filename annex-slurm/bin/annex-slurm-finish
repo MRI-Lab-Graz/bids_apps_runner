@@ -182,6 +182,13 @@ while IFS=$'\t' read -r remote_size remote_hash obj; do
     fi
 done < "$verified"
 for k in "${keys[@]}"; do echo "$k $remote_uuid 1"; done | git annex setpresentkey --batch
+# DataLad-created repos set annex.alwayscommit=false, so setpresentkey (like
+# setkey above) only writes the git-annex JOURNAL, and the push below sends the
+# committed branch only. The last finish call of a job (nothing runs git-annex
+# afterwards) therefore left the server holding objects its location log did
+# not know about -- no other clone could `get` them (2026-11-27, poly fMRIPrep
+# dataset_description.json). `merge` commits the journal into the branch.
+git annex merge >/dev/null
 # setpresentkey only wrote the location log on the LOCAL git-annex branch;
 # push it or the server holds the objects without knowing it does. A
 # non-fast-forward here means the server's branch moved independently --
