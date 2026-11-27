@@ -728,9 +728,20 @@ cmd_setup() {
         #    raw BIDS data only -- the derivatives link is opt-in via
         #    `git checkout derivatives`. Idempotent: skips registration if
         #    .gitmodules already references this app's subdataset.
-        local input_ssh_host="${input_url%%:*}"
-        local input_remote_path="${input_url#*:}"
-        run ssh "$input_ssh_host" bash -s -- "$input_remote_path" "$APP_NAME" <<'REMOTE_SCRIPT' \
+        # The parent is the STUDY dataset: <study> in <study>/derivatives/<app>
+        # of the output URL. Not the input dataset -- for qsirecon/xcp_d that is
+        # itself a derivative (qsiprep/fmriprep output), and registering there
+        # nests the output inside the wrong repo. Input URL is only the
+        # fallback for an output path that isn't under derivatives/.
+        local reg_host reg_path
+        if [[ "$remote_path" == */derivatives/* ]]; then
+            reg_host="$ssh_host"
+            reg_path="${remote_path%/derivatives/*}"
+        else
+            reg_host="${input_url%%:*}"
+            reg_path="${input_url#*:}"
+        fi
+        run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" <<'REMOTE_SCRIPT' \
             || warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on input dataset (may already be registered)"
 set -e
 cd "$1"
