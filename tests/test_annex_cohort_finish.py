@@ -108,6 +108,34 @@ def test_entries_match_exact_dot_and_underscore_siblings_only(ds):
     ]
 
 
+def test_entries_include_fmriprep_freesurfer_subdir_exact_name_only(ds):
+    # fMRIPrep writes recon-all output to sourcedata/freesurfer/sub-X, not to a
+    # root-level sub-X* entry; QSIRecon reads it back from the server, so the
+    # unlock (before reruns) and the commit must both see it.
+    (ds / "sub-01").mkdir()
+    for name in ("sub-01", "sub-010", "sub-02"):
+        (ds / "sourcedata" / "freesurfer" / name).mkdir(parents=True)
+    assert _entries(ds, "sub-01") == ["sourcedata/freesurfer/sub-01", "sub-01"]
+
+
+def test_entries_for_name_with_only_freesurfer_output_are_found(ds):
+    (ds / "sourcedata" / "freesurfer" / "sub-01").mkdir(parents=True)
+    assert _entries(ds, "sub-01") == ["sourcedata/freesurfer/sub-01"]
+
+
+def test_finish_commits_freesurfer_output_of_a_subject(run, ds):
+    _touch(ds, "sub-01/anat/a.nii.gz", "sourcedata/freesurfer/sub-01/surf/lh.white",
+           "sourcedata/freesurfer/sub-02/surf/lh.white")
+    proc, calls = run()
+    assert proc.returncode == 0, proc.stderr
+    joined = " ".join(calls)
+    assert "sourcedata/freesurfer/sub-01/surf/lh.white" in joined
+    assert "sub-02" not in joined
+    assert not (ds / "sourcedata/freesurfer/sub-01/surf/lh.white").is_file() or (
+        ds / "sourcedata/freesurfer/sub-01/surf/lh.white"
+    ).is_symlink()
+
+
 def _root_entries(ds):
     out = subprocess.run(
         ["bash", "-c", f'source "{LIB}"; annex_root_entries "$1"', "_", str(ds)],

@@ -1227,6 +1227,25 @@ class MRIQCChecker(BIDSChecker):
         return len(self.missing_items) == 0
 
 
+class XCPDChecker(BIDSChecker):
+    """Checker for XCP-D outputs. Done for a subject means: its HTML report
+    exists AND at least one denoised BOLD was written (the report alone is
+    produced even when no run survived)."""
+
+    def check_pipeline(self, pipeline_dir: Path) -> bool:
+        self.logger.info("Checking XCP-D pipeline...")
+        self._extract_metadata(pipeline_dir)
+        subjects = self.get_subjects() or self.get_subjects_in_dir(pipeline_dir)
+        self.stats.update({"total_subjects": len(subjects)})
+        for subj_dir in subjects:
+            subj = subj_dir.name
+            if not (pipeline_dir / f"{subj}.html").exists():
+                self.add_missing_item(f"XCP-D HTML report missing for subject: {subj}")
+            if not any((pipeline_dir / subj).rglob("*_desc-denoised_bold*")):
+                self.add_missing_item(f"XCP-D denoised BOLD missing for subject: {subj}")
+        return len(self.missing_items) == 0
+
+
 class CAT12Checker(BIDSChecker):
     """Checker for CAT12 pipeline outputs."""
 
@@ -1306,6 +1325,7 @@ class BIDSOutputValidator:
         "qsiprep": QSIPrepChecker,
         "qsirecon": QSIReconChecker,
         "mriqc": MRIQCChecker,
+        "xcp_d": XCPDChecker,
         "cat12": CAT12Checker,
     }
 

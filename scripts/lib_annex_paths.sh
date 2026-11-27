@@ -23,6 +23,11 @@ annex_entries_for_names() {
             for entry in "$name" "$name".* "$name"_*; do
                 [[ -e "$entry" || -L "$entry" ]] && printf '%s\n' "$entry"
             done
+            # fMRIPrep keeps its recon-all output outside the subject entries,
+            # at sourcedata/freesurfer/NAME; QSIRecon reads it from the server.
+            # Exact name only (not NAME.* / NAME_*), same sub-01 vs sub-010 rule.
+            entry="sourcedata/freesurfer/${name}"
+            [[ -e "$entry" || -L "$entry" ]] && printf '%s\n' "$entry"
         done
     )
 }

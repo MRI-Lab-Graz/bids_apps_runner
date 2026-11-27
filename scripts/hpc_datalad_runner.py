@@ -28,6 +28,7 @@ import argparse
 from pathlib import Path
 from typing import Dict, Optional
 
+import extra_inputs
 from app_profiles import (
     CATALOG,
     check_gpu_request_feasible,
@@ -816,6 +817,10 @@ echo "run.py finished for sub-${{SUBJECT_LABEL}}"
         if fs:
             extra_binds += f"    -B {_shell_quote(fs)}:/fs/license.txt:ro \\\n"
             env_pairs.append("FS_LICENSE=/fs/license.txt")
+        # Extra input datasets (extra_inputs.py): always read-only, so no task
+        # can write into another pipeline's dataset.
+        for spec in extra_inputs.specs(self.config, self.dataset_id):
+            extra_binds += f"    -B {_shell_quote(spec['clone'])}:{spec['mount']}:ro \\\n"
 
         # Built after every env_pairs.append() above (GPU/CUDA, nipreps
         # resource flags, templateflow, fs_license) -- a bind mount without

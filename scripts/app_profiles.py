@@ -154,6 +154,25 @@ CATALOG: Dict[str, Dict[str, Any]] = {
             "cpus": 8,
         },
     },
+    "xcp_d": {
+        "display_name": "XCP-D",
+        "docs_url": "https://xcp-d.readthedocs.io/",
+        "container_match_names": ["xcp_d", "xcp-d"],
+        # Resource flags OFF on purpose. Checked against xcp_d 26.3.0 --help:
+        # --nprocs and --omp-nthreads match, but memory is --mem-mb (MB), not
+        # --mem (GB), and the NiPreps convention would emit --mem=<GB>, which
+        # argparse rejects as ambiguous. Pass all three in bids_app.options
+        # (e.g. --nprocs=4 --omp-nthreads=4 --mem-mb=15000). XCP-D also
+        # REQUIRES --mode {abcd,hbcd,linc,nichart,none}; no default is set
+        # here because the choice changes the processing.
+        "supports_nipreps_resource_flags": False,
+        "recommended_hpc": {
+            "partition": "hpc",
+            "time": "02:00:00",
+            "mem": "16G",
+            "cpus": 4,
+        },
+    },
     "fastsurfer": {
         "display_name": "FastSurfer",
         "docs_url": "https://deep-mi.org/research/fastsurfer/",
