@@ -15,6 +15,7 @@ behind. No git-annex, no network.
 """
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -31,7 +32,7 @@ echo "$*" >> "$CALLS"
 shift 2
 for p in "$@"; do
     [[ "$STUB_FAIL_ON" == *"$p"* ]] && exit 1
-    rm -f -- "$p"; ln -s /nonexistent-annex-object "$p"
+    rm -f -- "$p"; ln -s .git/annex/objects/st/ub/KEY/KEY "$p"
 done
 """
 
@@ -39,7 +40,10 @@ done
 @pytest.fixture
 def ds(tmp_path):
     root = tmp_path / "derivatives"
-    (root / ".git").mkdir(parents=True)
+    root.mkdir()
+    # a real (empty) repo: "already committed" for a plain symlink is decided
+    # from the index (git ls-files), the one place the filesystem cannot answer
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     return root
 
 
@@ -136,6 +140,26 @@ def test_finish_commits_freesurfer_output_of_a_subject(run, ds):
     ).is_symlink()
 
 
+def test_finish_commits_plain_symlinks_but_not_annex_links_or_tracked_ones(run, ds):
+    # recon-all's surf/lh.pial -> lh.pial.T1 is a plain symlink: the finish tool
+    # must be handed it (it is not in git yet), or the server never gets it.
+    # Annex links are already committed content; a plain symlink already in the
+    # index must not be handed over again (the re-scan has to come out clean).
+    surf = "sourcedata/freesurfer/sub-01/surf"
+    _touch(ds, f"{surf}/lh.pial.T1", "sub-01/a.txt")
+    os.symlink("lh.pial.T1", ds / surf / "lh.pial")  # new plain symlink
+    os.symlink("lh.white.preaparc.H", ds / surf / "lh.white.H")
+    subprocess.run(["git", "add", f"{surf}/lh.white.H"], cwd=ds, check=True)  # tracked already
+    os.symlink("../../.git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01" / "annexed.nii.gz")
+
+    proc, calls = run()
+    assert proc.returncode == 0, proc.stderr
+    handed = " ".join(calls).split()
+    assert f"{surf}/lh.pial" in handed
+    assert f"{surf}/lh.white.H" not in handed
+    assert "sub-01/annexed.nii.gz" not in handed
+
+
 def _root_entries(ds):
     out = subprocess.run(
         ["bash", "-c", f'source "{LIB}"; annex_root_entries "$1"', "_", str(ds)],
@@ -196,7 +220,7 @@ def test_commits_regular_files_of_each_listed_subject_one_call_each(run, ds):
 
 def test_already_annexed_symlinks_are_left_alone(run, ds):
     _touch(ds, "sub-01/new.txt")
-    os.symlink("/obj", ds / "sub-01/old.txt")
+    os.symlink(".git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01/old.txt")
 
     proc, calls = run()
 
@@ -207,7 +231,7 @@ def test_already_annexed_symlinks_are_left_alone(run, ds):
 
 def test_subject_with_only_annexed_files_makes_no_call(run, ds):
     (ds / "sub-01").mkdir()
-    os.symlink("/obj", ds / "sub-01/old.txt")
+    os.symlink(".git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01/old.txt")
 
     proc, calls = run()
 
@@ -302,7 +326,7 @@ def test_dry_run_touches_nothing_and_needs_no_allocation(run, ds, tmp_path):
 
 
 def test_requires_a_dataset_that_looks_like_a_repo(run, ds):
-    (ds / ".git").rmdir()
+    shutil.rmtree(ds / ".git")
     proc, _ = run()
     assert proc.returncode != 0
     assert "Not a git" in proc.stderr

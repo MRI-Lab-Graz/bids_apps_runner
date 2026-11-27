@@ -71,8 +71,17 @@ trap 'rm -f "$tmpidx" "$objfile"' EXIT
 #    slow), the content has still already landed -- confirmed via
 #    contentlocation -- so `fromkey` recreates the symlink from the already-
 #    known key without needing setkey to ever finish cleanly.
-keys=()
+keys=(); annexed=()
 for p in "${paths[@]}"; do
+    # A plain symlink (recon-all's surf/lh.pial -> lh.pial.T1) is not annexed
+    # content: it is committed as the link itself (the staging step below
+    # already hashes readlink), with no key, rsync or location log. Calling
+    # calckey on it would follow the link and mis-key the TARGET's content.
+    # Annex links always carry .git/annex/objects in their target.
+    if [[ -L "$p" && "$(readlink -- "$p")" != *.git/annex/objects/* ]]; then
+        continue
+    fi
+    annexed+=("$p")
     key=$(git annex calckey -- "$p")
     # -L: confirmed real incident (2026-09-10) -- if $p is already a symlink
     # into the annex store (e.g. a prior partial run recovered it, or it was
@@ -148,7 +157,8 @@ git ls-tree -r "$tree" -- "${paths[@]}" | git update-index --index-info
 # varies with the path's own nesting (proven wrong for a 1-level-deep path
 # after being validated only against 134's uniformly-2-level-deep layout).
 repo_root=$(git rev-parse --show-toplevel)
-for p in "${paths[@]}"; do
+# ${arr[@]+...}: empty when every path was a plain symlink (set -u safe).
+for p in ${annexed[@]+"${annexed[@]}"}; do
     realpath --relative-to="$repo_root" "$(readlink -f -- "$p")"
 done > "$objfile"
 rsync -aR --files-from="$objfile" . "$rsync_dest"
@@ -181,7 +191,7 @@ while IFS=$'\t' read -r remote_size remote_hash obj; do
         echo "WARNING: $key has an unsupported backend; remote integrity checked by size only" >&2
     fi
 done < "$verified"
-for k in "${keys[@]}"; do echo "$k $remote_uuid 1"; done | git annex setpresentkey --batch
+for k in ${keys[@]+"${keys[@]}"}; do echo "$k $remote_uuid 1"; done | git annex setpresentkey --batch
 # DataLad-created repos set annex.alwayscommit=false, so setpresentkey (like
 # setkey above) only writes the git-annex JOURNAL, and the push below sends the
 # committed branch only. The last finish call of a job (nothing runs git-annex
@@ -195,4 +205,4 @@ git annex merge >/dev/null
 # fail loudly rather than force.
 git push origin git-annex || { echo "annex-slurm-finish: could not push git-annex branch (diverged?) -- content is on $remote but its location log is not" >&2; exit 1; }
 
-echo "OK: $(git rev-parse --short "$commit") pushed, ${#paths[@]} object(s) content-verified on $remote."
+echo "OK: $(git rev-parse --short "$commit") pushed, ${#annexed[@]} object(s) content-verified on $remote, $((${#paths[@]} - ${#annexed[@]})) plain symlink(s)."

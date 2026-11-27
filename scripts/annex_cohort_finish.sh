@@ -92,9 +92,21 @@ cd "$DATASET_DIR" || die "Cannot cd to ${DATASET_DIR}"
 
 # Regular files (not yet annexed) under the given root-relative paths, NUL-
 # separated and sorted. Symlinks are already committed; they are skipped.
+#
+# Also: PLAIN symlinks git does not track yet -- recon-all's
+# surf/lh.pial -> lh.pial.T1 and the *.white.H/.K links. They are not annex
+# links (those carry .git/annex/objects in their target), so `-type f` never
+# saw them and the server never got them (2026-11-27: qsirecon "surf/lh.pial
+# missing"). Whether one is committed is only answerable from the index:
+# `git ls-files` is a plain index listing, not a worktree comparison.
 unannexed_under() {
     (( $# )) || return 0
-    find "$@" -type f -print0 2>/dev/null | sort -z
+    {
+        find "$@" -type f -print0 2>/dev/null
+        comm -z -23 \
+            <(find "$@" -type l ! -lname '*.git/annex/objects/*' -print0 2>/dev/null | sort -z) \
+            <(git ls-files -z -- "$@" | sort -z)
+    } | sort -z
 }
 
 # commit_group LABEL PATH... -- commit everything unannexed under the paths.

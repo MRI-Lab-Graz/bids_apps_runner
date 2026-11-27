@@ -40,7 +40,7 @@ def run(*cmd, cwd):
     return r.stdout.strip()
 
 
-def test_origin_location_log_names_the_origin_after_the_last_finish_call(tmp_path):
+def _repos(tmp_path):
     origin, clone = tmp_path / "origin", tmp_path / "clone"
     origin.mkdir()
     run("git", "init", "-q", "-b", "master", cwd=origin)
@@ -52,6 +52,27 @@ def test_origin_location_log_names_the_origin_after_the_last_finish_call(tmp_pat
     run("git", "config", "annex.alwayscommit", "false", cwd=clone)  # what DataLad sets
     origin_uuid = run("git", "config", "annex.uuid", cwd=origin)
     run("git", "config", "remote.origin.annex-uuid", origin_uuid, cwd=clone)
+    return origin, clone, origin_uuid
+
+
+def test_plain_relative_symlink_is_committed_as_the_link_itself(tmp_path):
+    # recon-all makes surf/lh.pial -> lh.pial.T1 inside the subject dir. It is not
+    # an annex link, so the tool used to skip it and the server never got it
+    # (2026-11-27: qsirecon "surf/lh.pial missing: unable to make a HSV").
+    origin, clone, _ = _repos(tmp_path)
+    (clone / "surf").mkdir()
+    (clone / "surf" / "lh.pial.T1").write_text("surface\n")
+    os.symlink("lh.pial.T1", clone / "surf" / "lh.pial")
+    run("bash", str(FINISH), "-m", "fs", "surf/lh.pial.T1", "surf/lh.pial", cwd=clone)
+
+    assert run("git", "ls-tree", "master", "surf/lh.pial", cwd=origin).startswith("120000 blob")
+    assert run("git", "cat-file", "-p", "master:surf/lh.pial", cwd=origin) == "lh.pial.T1"
+    # the real file is still an annex link on the server, not confused with the plain one
+    assert ".git/annex/objects" in run("git", "cat-file", "-p", "master:surf/lh.pial.T1", cwd=origin)
+
+
+def test_origin_location_log_names_the_origin_after_the_last_finish_call(tmp_path):
+    origin, clone, origin_uuid = _repos(tmp_path)
 
     (clone / "dataset_description.json").write_text('{"Name": "x"}\n')
     run("bash", str(FINISH), "-m", "root files", "dataset_description.json", cwd=clone)
