@@ -668,3 +668,41 @@ def test_mriqc_keeps_gb_flag():
 @pytest.mark.parametrize("explicit", ["--mem=30000", "--mem-mb=15000", "--mem_mb=15000"])
 def test_explicit_memory_option_suppresses_the_auto_flag(explicit):
     assert _mem_lines("/c/fmriprep_25.2.7.sif", "fmriprep", [explicit]) == [explicit]
+
+
+# ── guarded tractogram deletion (qsirecon): bids_app.prune_tractograms ────────
+
+_PRUNE = {"atlas_dir": "/atlas dir", "atlases": ["Poly244", "Ref156"], "hold_dir": "/hold base"}
+
+
+def _prune_script(prune):
+    cfg = _base_config()
+    cfg["bids_app"] = {"app_name": "qsirecon", "analysis_level": "participant",
+                       "output_dir_name": "qsirecon", "options": []}
+    cfg["paths"]["container"] = "/c/qsirecon_26.0.1.sif"
+    if prune is not None:
+        cfg["bids_app"]["prune_tractograms"] = prune
+    return hpc_datalad_runner.BidsAppComputeScriptGenerator(
+        cfg, "ds001", _write_subject_list(Path("/tmp"), ["sub-01"]), 1
+    ).generate_script()
+
+
+def test_prune_block_runs_after_the_app_and_before_cleanup():
+    s = _prune_script(_PRUNE)
+    assert "prune_tractograms.py" in s
+    assert s.index("qsirecon finished for") < s.index("prune_tractograms.py") < s.index("--- Cleanup ---")
+    assert "--atlases Poly244 Ref156" in s
+    assert "-B '/atlas dir':/atlases:ro" in s
+    assert "-B '/hold base/ds001':/hold" in s  # one hold folder per dataset
+    assert '"sub-${SUBJECT_LABEL}"' in s
+
+
+def test_no_prune_block_unless_configured():
+    assert "prune_tractograms" not in _prune_script(None)
+
+
+@pytest.mark.parametrize("missing", ["atlas_dir", "atlases", "hold_dir"])
+def test_prune_config_must_be_complete(missing):
+    prune = {k: v for k, v in _PRUNE.items() if k != missing}
+    with pytest.raises(ValueError, match=missing):
+        _prune_script(prune)

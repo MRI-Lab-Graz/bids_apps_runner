@@ -864,6 +864,34 @@ echo "--- Running {app_name} for sub-${{SUBJECT_LABEL}} ---"
     -w /tmp/wdir
 
 echo "{app_name} finished for sub-${{SUBJECT_LABEL}}"
+{self._prune_tractograms_block(container)}"""
+
+    def _prune_tractograms_block(self, container: str) -> str:
+        """Optional (bids_app.prune_tractograms): after the app succeeded, delete the
+        ~9 GB QSIRecon tractogram -- but only once its connectome is verified
+        (scripts/prune_tractograms.py); otherwise it is moved to a hold folder and
+        this task fails (set -e), nothing lost. Runs in the app container, which
+        is where scipy lives. Empty string when not configured."""
+        cfg = self.bids_app.get("prune_tractograms")
+        if not cfg:
+            return ""
+        for key in ("atlas_dir", "atlases", "hold_dir"):
+            if not cfg.get(key):
+                raise ValueError(f"bids_app.prune_tractograms.{key} is required")
+        script = Path(__file__).resolve().parent / "prune_tractograms.py"
+        hold = f"{str(cfg['hold_dir']).rstrip('/')}/{self.dataset_id}"
+        atlases = " ".join(_shell_quote(str(a)) for a in cfg["atlases"])
+        return f"""
+# Verify the connectome, then delete the tractogram (kept in the hold folder if not verified)
+mkdir -p {_shell_quote(hold)}
+"$APPTAINER_BIN" exec --cleanenv \\
+    -B "${{OUT_DIR}}":/output \\
+    -B {_shell_quote(str(cfg['atlas_dir']))}:/atlases:ro \\
+    -B {_shell_quote(hold)}:/hold \\
+    -B {_shell_quote(str(script))}:/prune_tractograms.py:ro \\
+    {container} \\
+    python /prune_tractograms.py /output "sub-${{SUBJECT_LABEL}}" \\
+    --atlas-dir /atlases --atlases {atlases} --hold-dir /hold
 """
 
     def _cleanup(self) -> str:
