@@ -91,21 +91,32 @@ $DRY_RUN || [[ -x "$FINISH_TOOL" ]] || die "annex-slurm-finish not found: ${FINI
 cd "$DATASET_DIR" || die "Cannot cd to ${DATASET_DIR}"
 
 # Regular files (not yet annexed) under the given root-relative paths, NUL-
-# separated and sorted. Symlinks are already committed; they are skipped.
+# separated and sorted, plus symlinks not yet in HEAD (below). Symlinks already
+# in HEAD are committed and skipped.
 #
-# Also: PLAIN symlinks git does not track yet -- recon-all's
-# surf/lh.pial -> lh.pial.T1 and the *.white.H/.K links. They are not annex
-# links (those carry .git/annex/objects in their target), so `-type f` never
-# saw them and the server never got them (2026-11-27: qsirecon "surf/lh.pial
-# missing"). Whether one is committed is only answerable from the index:
-# `git ls-files` is a plain index listing, not a worktree comparison.
+# Also: every SYMLINK that is not in HEAD yet -- two kinds, both invisible to
+# `-type f`:
+#  * plain symlinks: recon-all's surf/lh.pial -> lh.pial.T1 and the *.white.H/.K
+#    links. Not annex links (those carry .git/annex/objects in their target),
+#    so the server never got them (2026-11-27: qsirecon "surf/lh.pial missing").
+#  * annex links a previous, interrupted run already created (setkey/fromkey)
+#    and even staged, but did not commit (2026-11-27: fMRIPrep 065, the finish
+#    tool died mid-run). Without this a re-run hands over only the stragglers
+#    and reports success on a commit that lacks the rest. annex-slurm-finish
+#    accepts an already-linked path.
+# "Committed" is answered from HEAD's tree (`git ls-tree`, an object-graph read
+# on the safe list), NOT the index, which `git annex fromkey` fills early.
+committed_paths() {
+    git rev-parse -q --verify HEAD >/dev/null || return 0   # unborn branch: nothing committed
+    git ls-tree -r -z --name-only HEAD -- "$@"
+}
 unannexed_under() {
     (( $# )) || return 0
     {
         find "$@" -type f -print0 2>/dev/null
         comm -z -23 \
-            <(find "$@" -type l ! -lname '*.git/annex/objects/*' -print0 2>/dev/null | sort -z) \
-            <(git ls-files -z -- "$@" | sort -z)
+            <(find "$@" -type l -print0 2>/dev/null | sort -z) \
+            <(committed_paths "$@" | sort -z)
     } | sort -z
 }
 

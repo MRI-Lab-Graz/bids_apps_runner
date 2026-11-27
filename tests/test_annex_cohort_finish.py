@@ -32,8 +32,13 @@ echo "$*" >> "$CALLS"
 shift 2
 for p in "$@"; do
     [[ "$STUB_FAIL_ON" == *"$p"* ]] && exit 1
-    rm -f -- "$p"; ln -s .git/annex/objects/st/ub/KEY/KEY "$p"
+    if [[ ! -L "$p" ]]; then rm -f -- "$p"; ln -s .git/annex/objects/st/ub/KEY/KEY "$p"; fi
+    blob=$(printf '%s' "$(readlink -- "$p")" | git hash-object -w --stdin)
+    git update-index --add --cacheinfo "120000,$blob,$p"
 done
+parent=$(git rev-parse -q --verify HEAD || true)
+c=$(git commit-tree "$(git write-tree)" ${parent:+-p $parent} -m stub)
+git update-ref HEAD "$c"
 """
 
 
@@ -45,6 +50,13 @@ def ds(tmp_path):
     # from the index (git ls-files), the one place the filesystem cannot answer
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     return root
+
+
+def _commit_all(root):
+    """Put everything now in the worktree into HEAD (an already-finished state)."""
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "done"],
+                   cwd=root, check=True)
 
 
 def _touch(root, *rels):
@@ -143,14 +155,14 @@ def test_finish_commits_freesurfer_output_of_a_subject(run, ds):
 def test_finish_commits_plain_symlinks_but_not_annex_links_or_tracked_ones(run, ds):
     # recon-all's surf/lh.pial -> lh.pial.T1 is a plain symlink: the finish tool
     # must be handed it (it is not in git yet), or the server never gets it.
-    # Annex links are already committed content; a plain symlink already in the
-    # index must not be handed over again (the re-scan has to come out clean).
+    # Annex links are already committed content; a plain symlink already in HEAD
+    # must not be handed over again (the re-scan has to come out clean).
     surf = "sourcedata/freesurfer/sub-01/surf"
     _touch(ds, f"{surf}/lh.pial.T1", "sub-01/a.txt")
-    os.symlink("lh.pial.T1", ds / surf / "lh.pial")  # new plain symlink
     os.symlink("lh.white.preaparc.H", ds / surf / "lh.white.H")
-    subprocess.run(["git", "add", f"{surf}/lh.white.H"], cwd=ds, check=True)  # tracked already
     os.symlink("../../.git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01" / "annexed.nii.gz")
+    _commit_all(ds)  # lh.white.H and annexed.nii.gz are already committed ...
+    os.symlink("lh.pial.T1", ds / surf / "lh.pial")  # ... lh.pial is new
 
     proc, calls = run()
     assert proc.returncode == 0, proc.stderr
@@ -158,6 +170,23 @@ def test_finish_commits_plain_symlinks_but_not_annex_links_or_tracked_ones(run, 
     assert f"{surf}/lh.pial" in handed
     assert f"{surf}/lh.white.H" not in handed
     assert "sub-01/annexed.nii.gz" not in handed
+
+
+def test_annex_link_in_the_index_but_not_in_head_is_still_committed(run, ds):
+    # 2026-11-27, fMRIPrep 065: the finish tool died mid-run (stale NFS handle)
+    # AFTER setkey/fromkey had turned all 396 files into annex links and staged
+    # them in the index, but BEFORE the commit. A re-run that asks the index
+    # ("tracked?") or the filesystem ("regular file?") sees nothing to do, hands
+    # over only the stragglers, and reports success: the commit would silently
+    # lack those 396 files. "Committed" has to mean "in HEAD".
+    (ds / "sub-01").mkdir()
+    os.symlink(".git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01" / "half.nii.gz")
+    subprocess.run(["git", "add", "sub-01/half.nii.gz"], cwd=ds, check=True)  # staged, not committed
+
+    proc, calls = run()
+
+    assert proc.returncode == 0, proc.stderr
+    assert "sub-01/half.nii.gz" in " ".join(calls).split()
 
 
 def _root_entries(ds):
@@ -219,8 +248,10 @@ def test_commits_regular_files_of_each_listed_subject_one_call_each(run, ds):
 
 
 def test_already_annexed_symlinks_are_left_alone(run, ds):
-    _touch(ds, "sub-01/new.txt")
+    (ds / "sub-01").mkdir()
     os.symlink(".git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01/old.txt")
+    _commit_all(ds)
+    _touch(ds, "sub-01/new.txt")
 
     proc, calls = run()
 
@@ -232,6 +263,7 @@ def test_already_annexed_symlinks_are_left_alone(run, ds):
 def test_subject_with_only_annexed_files_makes_no_call(run, ds):
     (ds / "sub-01").mkdir()
     os.symlink(".git/annex/objects/aa/bb/KEY/KEY", ds / "sub-01/old.txt")
+    _commit_all(ds)
 
     proc, calls = run()
 
