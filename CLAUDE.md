@@ -232,6 +232,16 @@ The GUI has no "open jobs" panel any more: annex-slurm has no bookkeeping DB,
 `sbatch annex-slurm/test/cohort_flow_e2e.sh` (see its header). Not yet run on
 a production cohort -- pilot one subject (`submit --pilot`) first.
 
+## Nightly job check: report, retry once
+
+Submit scripts (here and in `connectoflow-slurm`, via its `job_record_bin`
+config key) snapshot every array/finish pair with `scripts/job_record.py` into
+`/cl_tmp/mrilabgraz/job_records/<array id>/`. `scripts/nightly_job_check.py`
+(cron, `--dry-run` to preview) retries failed array tasks **once** and sends one
+`ntfy` summary. It never submits new subjects or batches: the finish script's
+`# >>> continue >>>` block is cut from the record, so keep anything that starts
+new work inside those markers. Subregion jobs are reported, not recorded.
+
 ## Chip away at the monoliths
 
 `templates/index.html` (~7100 lines, most of it one inline `<script>` block)

@@ -6,14 +6,20 @@ squeue and sbatch (plus annex_schedule_batch to unlock before a bids retry),
 so it is safe on the login node. Design:
 docs/superpowers/specs/2026-11-28-nightly-job-check-design.md
 """
+import argparse
+import fcntl
 import getpass
 import json
+import os
 import re
+import signal
 import subprocess
+import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
-from job_record import save_json
+from job_record import records_root, save_json
 from login_node_hygiene import compute_node_cmd
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -233,3 +239,95 @@ def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tupl
     record["retry"]["finish_id"] = _sbatch([f"--dependency=afterany:{array_id}", finish])
     save_json(record_dir / "record.json", record)
     return array_id, record["retry"]["finish_id"]
+
+
+REPEAT_NIGHTS = 14
+NTFY_LIMIT = 3800  # ntfy turns longer messages into attachments
+
+
+def _unrecorded(known: set[str]) -> list[str]:
+    """Failures in the last day from jobs without a record (never retried)."""
+    out = _run(["sacct", "-u", getpass.getuser(), "-S", "now-24hours", "-X", "-n", "-P",
+                "--format=JobID,JobName,State"]) or ""
+    counts = {}
+    for line in out.splitlines():
+        job, name, state = (line.split("|") + ["", ""])[:3]
+        state = state.split(" ")[0]
+        if state in RETRYABLE and job.split("_")[0] not in known:
+            counts[name, state] = counts.get((name, state), 0) + 1
+    return [f"{name}: {n} {state} (no record, not retried)" for (name, state), n in sorted(counts.items())]
+
+
+def check(root: Path, dry_run: bool) -> str:
+    """One pass over the records; returns the report ('' = nothing to say)."""
+    if queued_jobs() is None:
+        return "Needs you\n- Slurm could not be queried; nothing was checked or submitted"
+    sections = {"Retried": [], "Finished": [], "Needs you": []}
+    for record_dir, record, action in assess_all(root):
+        if record is None:
+            sections["Needs you"].append(action.text)
+            continue
+        label = f"{record['kind']} {record['dataset']} (job {record['array_id']}): {action.text}"
+        if action.kind == "retry":
+            try:
+                array_id, _ = retry(record_dir, record, action, dry_run)
+                sections["Retried"].append(f"{label} -> job {array_id}")
+            except (RetryError, OSError, subprocess.TimeoutExpired) as error:
+                sections["Needs you"].append(f"{label}; retry failed: {error}")
+            continue  # a failed retry is picked up as needs-you from tomorrow
+        if action.kind == "done":
+            sections["Finished"].append(label)
+            record["closed"] = True
+        elif action.kind == "needs_you":
+            sections["Needs you"].append(label)
+            record["reported"] += 1
+            record["closed"] = record["reported"] >= REPEAT_NIGHTS
+        else:
+            continue
+        if not dry_run:
+            save_json(record_dir / "record.json", record)
+    known = set()
+    for path in root.glob("*/record.json"):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        for ids in (data, data.get("retry") or {}):
+            known |= {ids.get("array_id"), ids.get("finish_id")}
+    sections["Needs you"] += _unrecorded(known)
+    return "\n".join(f"{title}\n" + "\n".join(f"- {line}" for line in lines)
+                     for title, lines in sections.items() if lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="print the report; submit and write nothing")
+    args = parser.parse_args(argv)
+    signal.alarm(1800)  # nothing on the login node may linger
+    # cron's PATH lacks ~/.local/bin (uv); sbatch hands PATH on to the job.
+    local_bin = str(Path.home() / ".local" / "bin")
+    if local_bin not in os.environ["PATH"].split(":"):
+        os.environ["PATH"] = f"{os.environ['PATH']}:{local_bin}"
+    root = records_root()
+    root.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(root / ".lock", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("another nightly check is running")
+                return 0
+            report = check(root, args.dry_run)
+    finally:
+        signal.alarm(0)
+    print(f"--- {datetime.now():%Y-%m-%d %H:%M} ---\n{report or 'nothing to report'}")
+    if report and not args.dry_run:
+        if len(report) > NTFY_LIMIT:
+            report = report[:NTFY_LIMIT] + "\n... (full report in nightly.log)"
+        notify = os.environ.get("PRISM_NOTIFY_CMD") or str(SCRIPT_DIR / "notify_ntfy.sh")
+        subprocess.run([notify, "Nightly job check", report], timeout=60)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

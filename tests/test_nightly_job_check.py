@@ -1,5 +1,7 @@
+import fcntl
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -248,3 +250,90 @@ def test_dry_run_changes_nothing(tmp_path, slurm, monkeypatch):
     nc.retry(rec, record, nc.Action("retry", "x", [0]), dry_run=True)
     assert _tree(rec) == before
     assert slurm.calls("sbatch") == []
+
+
+@pytest.fixture
+def notes(tmp_path, monkeypatch):
+    log = tmp_path / "notes.log"
+    log.write_text("")
+    tool = tmp_path / "fake-notify"
+    tool.write_text(f"#!/bin/sh\nprintf '%s\\n%s\\n---\\n' \"$1\" \"$2\" >> '{log}'\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PRISM_NOTIFY_CMD", str(tool))
+    return lambda: [n for n in log.read_text().split("---\n") if n]
+
+
+def _record_json(rec):
+    return json.loads((rec / "record.json").read_text())
+
+
+def test_nothing_to_say_sends_nothing(slurm, notes):
+    assert nc.main([]) == 0
+    assert notes() == []
+
+
+def test_one_run_retries_then_reports_the_success_once(tmp_path, slurm, notes):
+    rec = make_record(tmp_path)
+    slurm.set(jobs=_failed("11"))
+    assert nc.main([]) == 0
+    assert "Retried" in notes()[0] and "ds1" in notes()[0]
+    ids = _record_json(rec)["retry"]
+    slurm.set(jobs={ids["array_id"]: [f"{ids['array_id']}_0|COMPLETED"],
+                    ids["finish_id"]: [f"{ids['finish_id']}|COMPLETED"]})
+    nc.main([])
+    nc.main([])
+    assert len(notes()) == 2 and "Finished" in notes()[1]
+    assert _record_json(rec)["closed"] is True
+    assert len(slurm.calls("sbatch")) == 2
+
+
+def test_needs_you_repeats_for_14_nights_then_stops(tmp_path, slurm, notes):
+    make_record(tmp_path)
+    slurm.set(jobs={"11": ["11_0|CANCELLED"], "12": ["12|COMPLETED"]})
+    for _ in range(15):
+        nc.main([])
+    assert len(notes()) == 14 and "Needs you" in notes()[0]
+
+
+def test_slurm_down_says_so_and_changes_nothing(tmp_path, slurm, notes):
+    rec = make_record(tmp_path)
+    before = _record_json(rec)
+    slurm.set(down=True, queue=[])
+    (Path(os.environ["FAKE_SLURM"]).parent / "bin" / "squeue").write_text("#!/bin/sh\nexit 1\n")
+    assert nc.main([]) == 0
+    assert "could not be queried" in notes()[0]
+    assert slurm.calls("sbatch") == [] and _record_json(rec) == before
+
+
+def test_unrecorded_failures_are_listed(tmp_path, slurm, notes):
+    make_record(tmp_path)
+    slurm.set(jobs={"11": ["11_0|RUNNING"], "12": ["12|PENDING"]},
+              recent=["50_0|fmriprep_x|FAILED", "50_1|fmriprep_x|FAILED", "51|other|COMPLETED",
+                      "11_0|connectoflow_ds1|FAILED"])
+    nc.main([])
+    assert "fmriprep_x: 2 FAILED" in notes()[0]
+    assert "connectoflow_ds1" not in notes()[0] and "other" not in notes()[0]
+
+
+def test_dry_run_neither_notifies_nor_writes(tmp_path, slurm, notes, capsys):
+    rec = make_record(tmp_path)
+    slurm.set(jobs=_failed("11"))
+    before = _tree(rec)
+    assert nc.main(["--dry-run"]) == 0
+    assert "Retried" in capsys.readouterr().out
+    assert notes() == [] and _tree(rec) == before and slurm.calls("sbatch") == []
+
+
+def test_a_second_run_exits_while_the_first_holds_the_lock(slurm, notes):
+    slurm.root.mkdir(parents=True)
+    with open(slurm.root / ".lock", "w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert nc.main([]) == 0
+    assert slurm.calls("sacct") == []
+
+
+def test_retried_jobs_can_find_user_installed_tools(slurm, notes, monkeypatch):
+    """cron's PATH lacks ~/.local/bin, and sbatch hands PATH on to the job."""
+    monkeypatch.setenv("PATH", f"{Path(os.environ['FAKE_SLURM']).parent / 'bin'}:/usr/bin:/bin")
+    nc.main([])
+    assert str(Path.home() / ".local" / "bin") in os.environ["PATH"].split(":")
