@@ -1225,7 +1225,9 @@ cd "${output_clone}"
     --root-files --extra ".slurm_logs/${ds}"
 
 "${REPO_DIR}/scripts/notify_ntfy.sh" "Cohort finish OK: ${ds}" "${ds}${batch_label} committed + pushed: array job ${job_id}, ${n_subjects} subjects (commit \$(git rev-parse --short HEAD))." default white_check_mark >/dev/null 2>&1 || true
+# >>> continue >>>
 ${continue_block}
+# <<< continue <<<
 EOF
     chmod +x "$finish_script"
 
@@ -1236,6 +1238,12 @@ EOF
     mkdir -p "$(dirname "$submission_log")"
     echo "${ds} ${job_id} ${n_subjects} ${finish_job_id} ${batch_idx:--}" >> "$submission_log"
     log "[$ds] Submitted finish job ${finish_job_id}${batch_label} (runs after ${job_id} completes)"
+    # Snapshot for nightly_job_check.py's one retry (never blocks a submit).
+    python3 "${SCRIPT_DIR}/job_record.py" --kind bids --dataset "$ds" \
+        --array-id "$job_id" --finish-id "$finish_job_id" \
+        --array-script "$array_script" --finish-script "$finish_script" \
+        --subject-list "$subj_list" --output-path "$output_clone" \
+        || warn "[$ds] Could not record job ${job_id} -- the nightly check will not retry it"
 
     _SCHEDULED_ARRAY_JOB_ID="$job_id"
     _SCHEDULED_FINISH_JOB_ID="$finish_job_id"

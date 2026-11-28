@@ -180,3 +180,20 @@ class TestWholeDatasetCompleteNotification:
         region = source[source.find("Dataset COMPLETE:") - 200 : source.find("Dataset COMPLETE:") + 50]
         assert "TOTAL_SUBJECTS=" in region
         assert "wc -l" in region
+
+
+class TestJobRecordForNightlyRetry:
+    def _region(self) -> str:
+        source = _source()
+        return source[source.find("schedule_one_batch() {") :]
+
+    def test_continue_block_is_delimited_so_a_retry_can_drop_it(self):
+        assert "# >>> continue >>>\n${continue_block}\n# <<< continue <<<\n" in self._region()
+
+    def test_submission_is_recorded_after_logging_and_never_blocks(self):
+        region = self._region()
+        logged = region.index('>> "$submission_log"')
+        call = _call(region[logged:], "job_record.py")
+        assert "--kind bids" in call
+        assert '--output-path "$output_clone"' in call
+        assert "|| warn" in call
