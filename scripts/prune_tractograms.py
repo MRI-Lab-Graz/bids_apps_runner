@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Delete a subject's QSIRecon tractogram only after its connectome is verified.
+"""Verify a subject's QSIRecon connectome, then set its tractogram aside (or delete it).
 
 The tractogram (*_streamlines.tck.gz) is ~9 GB per subject; the connectome, SIFT2
 mu and SIFT2 weights derived from it are small. A tractogram is deleted ONLY if,
@@ -10,14 +10,17 @@ for its run (same filename prefix up to _space-...):
   * the SIFT2 mu file is a positive number;
   * the SIFT2 weights file has exactly as many values as the tractogram has
     streamlines (header `count:`).
-Otherwise the tractogram is MOVED to --hold-dir (same relative path) and the exit
-status is 3, so the array task is visibly failed but nothing is lost.
+These checks show the matrix is WELL FORMED, not that it is anatomically right,
+and deletion cannot be undone. So by default a verified tractogram is MOVED to
+--hold-dir/verified/ (kept, out of the output dataset); it is deleted only with
+--delete. An unverified one is moved to --hold-dir/unverified/ and the exit status
+is 3, so the array task is visibly failed. Nothing is lost without --delete.
 
 Runs inside the QSIRecon container (scipy lives there). The checking logic is plain
 Python on nested lists; only _scipy_loader needs scipy.
 
 Usage: prune_tractograms.py OUT_DIR SUBJECT --atlas-dir DIR --atlases NAME... \
-           --hold-dir DIR [--dry-run]
+           --hold-dir DIR [--delete] [--dry-run]
 """
 import argparse
 import csv
@@ -148,6 +151,7 @@ def main(argv=None, loader=_scipy_loader):
     ap.add_argument("--atlas-dir", required=True)
     ap.add_argument("--atlases", nargs="+", required=True)
     ap.add_argument("--hold-dir", required=True)
+    ap.add_argument("--delete", action="store_true", help="delete verified tractograms (irreversible)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
 
@@ -159,17 +163,22 @@ def main(argv=None, loader=_scipy_loader):
         rel = os.path.relpath(tck, a.out_dir)
         problems = verify(tck, a.atlases, names, loader)
         size = os.path.getsize(tck) / 1e9
-        if not problems:
+        if not problems and a.delete:
             print(f"VERIFIED  {rel} ({size:.1f} GB): {'would delete' if a.dry_run else 'deleting'}")
             if not a.dry_run:
                 os.remove(tck)
-        else:
+            continue
+        state = "verified" if not problems else "unverified"
+        dest = os.path.join(a.hold_dir, state, rel)
+        if problems:
             failed += 1
-            dest = os.path.join(a.hold_dir, rel)
             print(f"NOT VERIFIED  {rel} ({size:.1f} GB): " + "; ".join(problems), file=sys.stderr)
-            if not a.dry_run:
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                shutil.move(tck, dest)  # same filesystem: a rename
+        else:
+            print(f"VERIFIED  {rel} ({size:.1f} GB): {'would keep' if a.dry_run else 'keeping'} in {dest}")
+        if not a.dry_run:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.move(tck, dest)
+            if problems:
                 print(f"  kept in {dest}", file=sys.stderr)
     return 3 if failed else 0
 

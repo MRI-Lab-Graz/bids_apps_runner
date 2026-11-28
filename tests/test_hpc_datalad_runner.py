@@ -697,6 +697,11 @@ def test_prune_block_runs_after_the_app_and_before_cleanup():
     assert '"sub-${SUBJECT_LABEL}"' in s
 
 
+def test_deletion_must_be_asked_for_in_the_config():
+    assert "--delete" not in _prune_script(_PRUNE)
+    assert "--delete" in _prune_script(dict(_PRUNE, delete=True))
+
+
 def test_no_prune_block_unless_configured():
     assert "prune_tractograms" not in _prune_script(None)
 

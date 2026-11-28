@@ -65,17 +65,27 @@ def world(tmp_path):
     return {"out": out, "dwi": dwi, "tck": tck, "atlas_dir": tmp_path / "atlases", "hold": tmp_path / "hold"}
 
 
-def run(world, mats=None, subject="sub-01"):
+def run(world, mats=None, subject="sub-01", extra=("--delete",)):
     loader = lambda path: mats if mats is not None else good_mats()
     return pt.main(
         [str(world["out"]), subject, "--atlas-dir", str(world["atlas_dir"]),
-         "--atlases", "A1", "A2", "--hold-dir", str(world["hold"])],
+         "--atlases", "A1", "A2", "--hold-dir", str(world["hold"]), *extra],
         loader=loader,
     )
 
 
 def held(world):
     return sorted(p.name for p in world["hold"].rglob("*.tck.gz"))
+
+
+def test_without_delete_a_verified_tractogram_is_kept_in_the_hold_folder(world):
+    # Deleting is irreversible and the checks prove the matrix is well formed, not
+    # that it is right. Default: keep it; deleting needs an explicit --delete.
+    assert run(world, extra=()) == 0
+    assert not world["tck"].exists()  # moved out of the dataset ...
+    kept = list(world["hold"].rglob("*.tck.gz"))
+    assert [p.name for p in kept] == [world["tck"].name]  # ... not deleted
+    assert "verified" in kept[0].relative_to(world["hold"]).parts
 
 
 def test_verified_connectome_deletes_the_tractogram(world):
