@@ -864,7 +864,7 @@ echo "--- Running {app_name} for sub-${{SUBJECT_LABEL}} ---"
     -w /tmp/wdir
 
 echo "{app_name} finished for sub-${{SUBJECT_LABEL}}"
-{self._prune_tractograms_block(container)}"""
+{self._prune_tractograms_block(container)}{self._rename_timed_matrices_block()}"""
 
     def _prune_tractograms_block(self, container: str) -> str:
         """Optional (bids_app.prune_tractograms): after the app succeeded, verify the
@@ -895,6 +895,20 @@ mkdir -p {_shell_quote(hold)}
     {container} \\
     python /prune_tractograms.py /output "sub-${{SUBJECT_LABEL}}" \\
     --atlas-dir /atlases --atlases {atlases} --hold-dir /hold{delete}
+"""
+
+    def _rename_timed_matrices_block(self) -> str:
+        """Optional (bids_app.rename_timed_matrices.seconds): XCP-D names its
+        time-limited matrix by volume count, which differs per study; give it one
+        name (scripts/rename_timed_matrices.py, standard library, runs on the
+        host). Empty string when not configured."""
+        cfg = self.bids_app.get("rename_timed_matrices")
+        if not cfg:
+            return ""
+        script = Path(__file__).resolve().parent / "rename_timed_matrices.py"
+        return f"""
+# One file name for the time-limited matrix in every study
+python3 {_shell_quote(str(script))} "${{OUT_DIR}}" "sub-${{SUBJECT_LABEL}}" --seconds {int(cfg["seconds"])}
 """
 
     def _cleanup(self) -> str:

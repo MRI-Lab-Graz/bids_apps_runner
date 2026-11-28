@@ -711,3 +711,23 @@ def test_prune_config_must_be_complete(missing):
     prune = {k: v for k, v in _PRUNE.items() if k != missing}
     with pytest.raises(ValueError, match=missing):
         _prune_script(prune)
+
+
+# ── one name for XCP-D's time-limited matrix: bids_app.rename_timed_matrices ──
+
+
+def _xcpd_script(extra):
+    cfg = _base_config()
+    cfg["bids_app"] = {"app_name": "xcp_d", "analysis_level": "participant",
+                       "output_dir_name": "xcp_d", "options": [], **extra}
+    cfg["paths"]["container"] = "/c/xcp_d_26.3.0.sif"
+    return hpc_datalad_runner.BidsAppComputeScriptGenerator(
+        cfg, "ds001", _write_subject_list(Path("/tmp"), ["sub-01"]), 1
+    ).generate_script()
+
+
+def test_rename_step_runs_after_the_app_only_when_configured():
+    s = _xcpd_script({"rename_timed_matrices": {"seconds": 240}})
+    assert s.index("xcp_d finished for") < s.index("rename_timed_matrices.py") < s.index("--- Cleanup ---")
+    assert '"${OUT_DIR}" "sub-${SUBJECT_LABEL}" --seconds 240' in s
+    assert "rename_timed_matrices" not in _xcpd_script({})
