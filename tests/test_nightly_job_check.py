@@ -1,0 +1,160 @@
+import json
+import os
+
+import pytest
+
+import job_record
+import nightly_job_check as nc
+
+FAKE_SACCT = """#!/usr/bin/env python3
+import json, os, sys
+db = json.load(open(os.environ["FAKE_SLURM"]))
+args = sys.argv[1:]
+open(os.environ["FAKE_LOG"], "a").write("sacct " + " ".join(args) + "\\n")
+if db.get("down"):
+    sys.exit(1)
+if "-j" in args:
+    print("\\n".join(db["jobs"].get(args[args.index("-j") + 1], [])))
+else:
+    print("\\n".join(db.get("recent", [])))
+"""
+FAKE_SQUEUE = """#!/usr/bin/env python3
+import json, os
+print("\\n".join(json.load(open(os.environ["FAKE_SLURM"])).get("queue", [])))
+"""
+FAKE_SBATCH = """#!/usr/bin/env python3
+import json, os, sys
+db = json.load(open(os.environ["FAKE_SLURM"]))
+log = os.environ["FAKE_LOG"]
+open(log, "a").write("sbatch " + " ".join(sys.argv[1:]) + "\\n")
+if db.get("sbatch_fails"):
+    sys.exit(1)
+print(900 + sum(l.startswith("sbatch ") for l in open(log)))
+"""
+
+
+@pytest.fixture
+def slurm(tmp_path, monkeypatch):
+    """Fake sacct/squeue/sbatch on PATH; set() rewrites what they answer."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("sacct", FAKE_SACCT), ("squeue", FAKE_SQUEUE), ("sbatch", FAKE_SBATCH)):
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    db, log = tmp_path / "slurm.json", tmp_path / "calls.log"
+    log.write_text("")
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_SLURM", str(db))
+    monkeypatch.setenv("FAKE_LOG", str(log))
+
+    class Slurm:
+        root = tmp_path / "records"
+        state = {"jobs": {}}
+
+        def set(self, **kw):
+            self.state = {**self.state, **kw}
+            db.write_text(json.dumps(self.state))
+
+        def calls(self, name):
+            return [l for l in log.read_text().splitlines() if l.startswith(name + " ")]
+
+    s = Slurm()
+    s.set()
+    monkeypatch.setenv("PRISM_JOB_RECORDS", str(s.root))
+    return s
+
+
+def make_record(tmp_path, array_id="11", subjects=("a", "b"), kind="connectoflow", dataset="ds1",
+                submitted=None):
+    src = tmp_path / f"src{array_id}"
+    src.mkdir()
+    (src / "subjects.txt").write_text("".join(f"{s}\n" for s in subjects))
+    (src / "array.sh").write_text(
+        f"#!/bin/bash\n#SBATCH --array=0-{len(subjects) - 1}%25\n#SBATCH --mem=8G\n"
+        f"#SBATCH --time=02:00:00\nLIST={src / 'subjects.txt'}\n")
+    (src / "finish.sh").write_text(f"#!/bin/bash\n#SBATCH --dependency=afterany:{array_id}\necho\n")
+    rec = job_record.write_record(kind, dataset, array_id, str(int(array_id) + 1), src / "array.sh",
+                                  src / "finish.sh", src / "subjects.txt", f"/out/{dataset}")
+    if submitted:
+        data = json.loads((rec / "record.json").read_text())
+        data["submitted"] = submitted
+        job_record.save_json(rec / "record.json", data)
+    return rec
+
+
+@pytest.mark.parametrize("states,finish,kind,idx,mem,time", [
+    ({0: "COMPLETED"}, "COMPLETED", "done", [], 1, 1),
+    ({0: "RUNNING"}, "PENDING", "wait", [], 1, 1),
+    ({0: "COMPLETED"}, "RUNNING", "wait", [], 1, 1),
+    ({0: "FAILED", 1: "COMPLETED"}, "FAILED", "retry", [0], 1, 1),
+    ({0: "NODE_FAIL"}, "COMPLETED", "retry", [0], 1, 1),
+    ({0: "OUT_OF_MEMORY"}, "FAILED", "retry", [0], 2, 1),
+    ({0: "TIMEOUT"}, "FAILED", "retry", [0], 1, 2),
+    ({0: "CANCELLED"}, "COMPLETED", "needs_you", [], 1, 1),
+    ({0: "PREEMPTED"}, "COMPLETED", "needs_you", [], 1, 1),
+    ({0: "COMPLETED"}, "FAILED", "needs_you", [], 1, 1),
+])
+def test_assess_table(states, finish, kind, idx, mem, time):
+    a = nc.assess({"retry": None, "kind": "connectoflow"}, states, finish, busy=False)
+    assert (a.kind, a.indices, a.mem_factor, a.time_factor) == (kind, idx, mem, time)
+
+
+def test_a_retried_record_that_failed_again_needs_you():
+    a = nc.assess({"retry": {}, "kind": "bids"}, {0: "FAILED"}, "COMPLETED", busy=False)
+    assert a.kind == "needs_you" and a.indices == []
+
+
+def test_busy_dataset_waits():
+    assert nc.assess({"retry": None, "kind": "bids"}, {0: "FAILED"}, "COMPLETED", busy=True).kind == "wait"
+
+
+def test_unknown_to_slurm_needs_you():
+    assert nc.assess({"retry": None, "kind": "bids"}, None, None, busy=False).kind == "needs_you"
+
+
+def test_task_states_expands_pending_ranges(slurm):
+    slurm.set(jobs={"123": ["123_0|COMPLETED", "123_1|CANCELLED by 2002", "123_[3-4,7%25]|PENDING"]})
+    assert nc.task_states("123") == {0: "COMPLETED", 1: "CANCELLED", 3: "PENDING", 4: "PENDING", 7: "PENDING"}
+
+
+def test_task_states_none_when_unknown_or_down(slurm):
+    assert nc.task_states("5") is None
+    slurm.set(down=True)
+    assert nc.task_states("5") is None
+
+
+def test_is_busy_matches_name_or_workdir():
+    rec = {"dataset": "129", "output_path": "/out/129"}
+    assert nc.is_busy(rec, [("fmriprep_129", "/x")])
+    assert nc.is_busy(rec, [("other", "/out/129")])
+    assert not nc.is_busy(rec, [("fmriprep_1290", "/x")])
+
+
+def test_corrupt_record_is_reported_and_others_still_assessed(tmp_path, slurm):
+    make_record(tmp_path)
+    (slurm.root / "99").mkdir()
+    (slurm.root / "99" / "record.json").write_text("{half")
+    slurm.set(jobs={"11": ["11_0|COMPLETED", "11_1|COMPLETED"], "12": ["12|COMPLETED"]})
+    found = {d.name: a for d, _, a in nc.assess_all(slurm.root)}
+    assert found["11"].kind == "done"
+    assert found["99"].kind == "needs_you" and "record" in found["99"].text
+
+
+def _failed(array_id):
+    return {array_id: [f"{array_id}_0|FAILED"], str(int(array_id) + 1): [f"{int(array_id) + 1}|COMPLETED"]}
+
+
+def test_newer_record_covering_the_failed_subjects_supersedes(tmp_path, slurm):
+    make_record(tmp_path, "11", submitted="2026-01-01T00:00:00")
+    make_record(tmp_path, "21", submitted="2026-01-02T00:00:00")
+    slurm.set(jobs={**_failed("11"), **_failed("21")})
+    found = {d.name: a for d, _, a in nc.assess_all(slurm.root)}
+    assert found["11"].kind == "done" and "superseded" in found["11"].text
+    assert found["21"].kind == "retry"
+
+
+def test_the_next_batch_does_not_supersede(tmp_path, slurm):
+    make_record(tmp_path, "11", subjects=("a", "b"), submitted="2026-01-01T00:00:00")
+    make_record(tmp_path, "21", subjects=("c", "d"), submitted="2026-01-02T00:00:00")
+    slurm.set(jobs={**_failed("11"), **_failed("21")})
+    assert [a.kind for _, _, a in nc.assess_all(slurm.root)] == ["retry", "retry"]
