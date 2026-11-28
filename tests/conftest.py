@@ -63,3 +63,9 @@ def _site_has_a_remote_server_by_default(monkeypatch):
         "SITE",
         {**runner.SITE, "remote_ssh_host": "test-server", "remote_base_path": "/srv/test-datasets"},
     )
+
+
+@pytest.fixture(autouse=True)
+def _job_records_in_tmp(tmp_path_factory, monkeypatch):
+    """Submit-script tests must never write into the real job records."""
+    monkeypatch.setenv("PRISM_JOB_RECORDS", str(tmp_path_factory.mktemp("job_records")))
