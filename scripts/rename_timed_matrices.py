@@ -23,13 +23,19 @@ _TIMED = re.compile(r"^(?P<head>.+)_desc-(?P<n>\d+)volumes_relmat\.tsv$")
 
 
 def repetition_time(func_dir, name):
-    """TR of the BOLD series this matrix came from (same entities up to _space-)."""
+    """TR of the BOLD data this matrix came from. XCP-D's combined-runs
+    desc-denoised_bold.json carries no RepetitionTime -- only the per-run files
+    do -- so read every one with the same leading entities; they must agree."""
     prefix = name.split("_space-")[0]
-    hits = sorted(glob.glob(os.path.join(func_dir, f"{prefix}_space-*_desc-denoised_bold.json")))
-    if not hits:
-        raise ValueError("no desc-denoised_bold.json to read the TR from")
-    with open(hits[0]) as f:
-        return float(json.load(f)["RepetitionTime"])
+    trs = set()
+    for path in glob.glob(os.path.join(func_dir, f"{prefix}_*desc-denoised_bold.json")):
+        with open(path) as f:
+            tr = json.load(f).get("RepetitionTime")
+        if tr is not None:
+            trs.add(float(tr))
+    if len(trs) != 1:
+        raise ValueError(f"need exactly one RepetitionTime, found {sorted(trs) or 'none'}")
+    return trs.pop()
 
 
 def main(argv=None):

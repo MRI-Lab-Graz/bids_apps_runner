@@ -54,6 +54,22 @@ def test_every_study_gets_the_same_name(tmp_path, volumes, tr):
     assert side["XCPDFileName"].endswith(f"desc-{volumes}volumes_relmat.tsv")
 
 
+def test_tr_comes_from_the_run_files_when_the_combined_json_has_none(tmp_path):
+    # Real XCP-D layout (2026-11-28): the combined-runs denoised_bold.json carries
+    # no RepetitionTime; only the per-run ones do.
+    func, old, _ = make(tmp_path)
+    (func / f"{PRE}_{SPACE}_res-2_desc-denoised_bold.json").write_text(json.dumps({"Sources": []}))
+    assert run(tmp_path) == 0
+    assert len(list(func.glob("*desc-240s_relmat.tsv"))) == 2
+
+
+def test_runs_with_different_tr_are_refused(tmp_path):
+    func, old, _ = make(tmp_path)
+    (func / f"{PRE}_run-2_{SPACE}_res-2_desc-denoised_bold.json").write_text(json.dumps({"RepetitionTime": 1.4}))
+    assert run(tmp_path) == 3
+    assert all(p.exists() for p in old)
+
+
 def test_a_volume_count_that_is_not_the_requested_duration_is_refused(tmp_path):
     func, old, _ = make(tmp_path, volumes=40, tr=2.5)  # 100 s, not 240 s
     assert run(tmp_path) == 3
