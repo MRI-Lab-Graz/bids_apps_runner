@@ -30,6 +30,14 @@ def save_json(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
+def set_retry(record_dir: str, array_id: str, finish_id: str) -> None:
+    """Called by a bids retry's launcher job once it knows the new job ids."""
+    path = Path(record_dir) / "record.json"
+    record = json.loads(path.read_text())
+    record["retry"] = {"array_id": array_id, "finish_id": finish_id}
+    save_json(path, record)
+
+
 def write_record(kind: str, dataset: str, array_id: str, finish_id: str, array_script: Path,
                  finish_script: Path, subject_list: Path, output_path: str,
                  root: Path | None = None) -> Path:
@@ -37,6 +45,8 @@ def write_record(kind: str, dataset: str, array_id: str, finish_id: str, array_s
     rec.mkdir(parents=True, exist_ok=True)
     subjects = rec / "subjects.txt"
     subjects.write_text(Path(subject_list).read_text())
+    # Remembered before the block is cut: a failed finish job stalls the chain.
+    has_next = "_continue-batch" in Path(finish_script).read_text()
     for name, source in (("array.sh", array_script), ("finish.sh", finish_script)):
         text = Path(source).read_text().replace(str(subject_list), str(subjects))
         if name == "finish.sh":
@@ -48,7 +58,7 @@ def write_record(kind: str, dataset: str, array_id: str, finish_id: str, array_s
         "array_script": str(array_script), "finish_script": str(finish_script),
         "subject_list": str(subject_list), "output_path": str(output_path),
         "submitted": datetime.now().isoformat(timespec="seconds"),
-        "closed": False, "retry": None, "reported": 0,
+        "closed": False, "retry": None, "reported": 0, "has_next": has_next,
     })
     return rec
 

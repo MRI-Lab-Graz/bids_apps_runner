@@ -1,5 +1,6 @@
 import fcntl
 import json
+import subprocess
 import os
 from pathlib import Path
 
@@ -201,7 +202,7 @@ def test_scaling_formats_and_caps(mem, time, want_mem, want_time):
     assert "#SBATCH --array=1\n" in out
 
 
-def test_bids_retry_unlocks_only_the_failed_subjects(tmp_path, slurm, monkeypatch):
+def test_bids_retry_submits_a_launcher_that_unlocks_only_the_failed_subjects(tmp_path, slurm, monkeypatch):
     rec, record = _setup_retry(tmp_path, slurm, monkeypatch, kind="bids")
     output = tmp_path / "output"
     for name in ("sub-a", "sub-b", "sub-c"):
@@ -211,11 +212,19 @@ def test_bids_retry_unlocks_only_the_failed_subjects(tmp_path, slurm, monkeypatc
     tool.write_text(f"#!/bin/sh\necho \"$@\" > '{seen}'\necho 555\n")
     tool.chmod(0o755)
     monkeypatch.setenv("ANNEX_SLURM_SCHEDULE", str(tool))
-    ids = nc.retry(rec, record, nc.Action("retry", "x", [1]), dry_run=False)
-    assert ids[0] == "555"
+    launcher_id, _ = nc.retry(rec, record, nc.Action("retry", "x", [1]), dry_run=False)
+    # the checker itself only submits the launcher: no unlock, nothing blocking
+    assert not seen.exists()
+    assert slurm.calls("sbatch")[-1].endswith(str(rec / "launch.sh"))
+    assert _record_json(rec)["retry"] == {"array_id": launcher_id, "finish_id": "none"}
+    launcher = (rec / "launch.sh").read_text()
+    assert "#SBATCH --job-name=retry_ds1" in launcher
+    subprocess.run(["bash", str(rec / "launch.sh")], check=True, capture_output=True)
     assert (rec / "retry_names.txt").read_text() == "sub-b\n"
     assert "-o sub-b " in seen.read_text() and "sub-a" not in seen.read_text()
     assert "--dependency=afterany:555" in slurm.calls("sbatch")[-1]
+    assert _record_json(rec)["retry"]["array_id"] == "555"
+    assert _record_json(rec)["retry"]["finish_id"] not in ("none", "")
 
 
 def test_a_failed_submit_is_never_retried_again(tmp_path, slurm, monkeypatch):
@@ -344,3 +353,52 @@ def test_one_off_srun_commands_are_not_reported(slurm, notes):
                       "64|apptainer|FAILED"])
     nc.main([])
     assert notes() == []
+
+
+def test_only_one_retry_per_dataset_per_night(tmp_path, slurm, notes):
+    make_record(tmp_path, "11", subjects=("a", "b"), submitted="2026-01-01T00:00:00")
+    make_record(tmp_path, "21", subjects=("c", "d"), submitted="2026-01-02T00:00:00")
+    slurm.set(jobs={**_failed("11"), **_failed("21")})
+    nc.main([])
+    assert len(slurm.calls("sbatch")) == 2  # one array, one finish
+    assert "job 11" in notes()[0] and "job 21" not in notes()[0]
+
+
+def test_a_stalled_batch_chain_stays_needs_you_after_the_retry_succeeds(tmp_path, slurm, notes):
+    rec = make_record(tmp_path, kind="bids")
+    data = _record_json(rec)
+    data.update(has_next=True, retry={"array_id": "901", "finish_id": "902"}, stalled=True)
+    job_record.save_json(rec / "record.json", data)
+    slurm.set(jobs={"901": ["901_0|COMPLETED"], "902": ["902|COMPLETED"], "12": ["12|FAILED"]})
+    nc.main([])
+    assert "Needs you" in notes()[0] and "chain" in notes()[0] and "Finished" not in notes()[0]
+    assert _record_json(rec)["closed"] is False
+
+
+def test_a_failed_original_finish_with_a_next_batch_is_remembered(tmp_path, slurm, notes):
+    rec = make_record(tmp_path)
+    data = _record_json(rec)
+    data["has_next"] = True
+    job_record.save_json(rec / "record.json", data)
+    slurm.set(jobs={"11": ["11_0|COMPLETED"], "12": ["12|FAILED"]})
+    nc.main([])
+    assert _record_json(rec)["stalled"] is True and "chain" in notes()[0]
+
+
+def test_one_odd_record_does_not_abort_the_run(tmp_path, slurm, notes):
+    broken = make_record(tmp_path, "11", dataset="dsx")
+    data = _record_json(broken)
+    del data["reported"], data["retry"]
+    job_record.save_json(broken / "record.json", data)
+    make_record(tmp_path, "21")
+    slurm.set(jobs={**_failed("21"), "11": ["11_junk|FAILED"]})
+    assert nc.main([]) == 0
+    assert "dsx" in notes()[0] or "records/11" in notes()[0]
+    assert len(slurm.calls("sbatch")) == 2
+
+
+def test_a_job_waiting_for_over_a_week_is_mentioned(tmp_path, slurm, notes):
+    rec = make_record(tmp_path, submitted="2020-01-01T00:00:00")
+    slurm.set(jobs={"11": ["11_0|PENDING"], "12": ["12|PENDING"]})
+    nc.main([])
+    assert "waiting" in notes()[0] and _record_json(rec)["closed"] is False

@@ -60,3 +60,8 @@ def test_cli_writes_under_env_root(tmp_path, monkeypatch):
                             "--finish-id", "8", "--array-script", str(array), "--finish-script",
                             str(finish), "--subject-list", str(orig), "--output-path", "/o"]) == 0
     assert (tmp_path / "env" / "7" / "record.json").is_file()
+
+
+def test_record_remembers_whether_a_next_batch_was_chained(tmp_path):
+    _, rec = _write(tmp_path)
+    assert json.loads((rec / "record.json").read_text())["has_next"] is True

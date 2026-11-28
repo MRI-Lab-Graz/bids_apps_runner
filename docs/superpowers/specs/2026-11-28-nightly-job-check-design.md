@@ -52,8 +52,10 @@ and `sbatch`). For each record that is not closed:
 
 **Retry.** Submit the failed indices, then a new dependent finish job.
 
-- bids cohorts: existing output is unlocked first through
-  `annex_schedule_batch`, as in a normal submit. The retry's finish script has
+- bids cohorts: the checker submits a small launcher job that unlocks the
+  existing output through `annex_schedule_batch`, as in a normal submit, and
+  then submits the array and finish jobs (changed after review: the checker must
+  not block on a busy cluster). The retry's finish script has
   the "continue with next batch" block removed, so a retry can never start a
   batch. A chain stalled by a failed finish job is reported.
 - connectoflow: plain `sbatch`, as in a normal submit.
@@ -67,7 +69,8 @@ message when there is nothing to say. If Slurm cannot be queried, the message
 says so and nothing is submitted.
 
 **Safety.** `--dry-run` prints the report and the `sbatch` commands and changes
-nothing. A lock file prevents overlapping runs. The process is time-limited, so
+nothing. A lock file prevents overlapping runs. At most one retry per dataset per night;
+a job still waiting after 7 days is mentioned. The process is time-limited, so
 it cannot linger on the login node.
 
 ## Constraints
