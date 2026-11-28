@@ -337,3 +337,10 @@ def test_retried_jobs_can_find_user_installed_tools(slurm, notes, monkeypatch):
     monkeypatch.setenv("PATH", f"{Path(os.environ['FAKE_SLURM']).parent / 'bin'}:/usr/bin:/bin")
     nc.main([])
     assert str(Path.home() / ".local" / "bin") in os.environ["PATH"].split(":")
+
+
+def test_one_off_srun_commands_are_not_reported(slurm, notes):
+    slurm.set(recent=["60|bash|FAILED", "61|uv|FAILED", "62|python3|FAILED", "63|env|FAILED",
+                      "64|apptainer|FAILED"])
+    nc.main([])
+    assert notes() == []

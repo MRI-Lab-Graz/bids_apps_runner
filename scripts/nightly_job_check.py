@@ -243,6 +243,8 @@ def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tupl
 
 REPEAT_NIGHTS = 14
 NTFY_LIMIT = 3800  # ntfy turns longer messages into attachments
+# Slurm names an srun step after its command; these are interactive one-offs.
+ONE_OFF_NAMES = {"apptainer", "bash", "env", "python", "python3", "srun", "uv"}
 
 
 def _unrecorded(known: set[str]) -> list[str]:
@@ -253,7 +255,7 @@ def _unrecorded(known: set[str]) -> list[str]:
     for line in out.splitlines():
         job, name, state = (line.split("|") + ["", ""])[:3]
         state = state.split(" ")[0]
-        if state in RETRYABLE and job.split("_")[0] not in known:
+        if state in RETRYABLE and name not in ONE_OFF_NAMES and job.split("_")[0] not in known:
             counts[name, state] = counts.get((name, state), 0) + 1
     return [f"{name}: {n} {state} (no record, not retried)" for (name, state), n in sorted(counts.items())]
 
