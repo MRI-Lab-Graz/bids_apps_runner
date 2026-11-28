@@ -13,6 +13,12 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from job_record import save_json
+from login_node_hygiene import compute_node_cmd
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+MAX_MEM_MB = 128 * 1024
+MAX_TIME_S = 20 * 24 * 3600  # the partition limit
 ACTIVE = {"PENDING", "RUNNING", "COMPLETING", "CONFIGURING", "REQUEUED", "SUSPENDED", "RESIZING"}
 RETRYABLE = {"FAILED", "NODE_FAIL", "OUT_OF_MEMORY", "TIMEOUT"}
 
@@ -132,3 +138,98 @@ def assess_all(root: Path) -> list[tuple[Path, dict | None, Action]]:
                 action = Action("done", "superseded by a newer submission")
         found.append((record_dir, record, action))
     return found
+
+
+class RetryError(Exception):
+    pass
+
+
+def _seconds(value: str) -> int:
+    """Slurm time: [D-]HH:MM:SS, MM:SS or plain minutes."""
+    days, _, clock = value.rpartition("-")
+    parts = [int(p) for p in clock.split(":")]
+    if days:
+        hours, minutes, seconds = (parts + [0, 0])[:3]
+    elif len(parts) == 1:
+        hours, minutes, seconds = 0, parts[0], 0
+    else:
+        hours, minutes, seconds = [0] * (3 - len(parts)) + parts
+    return int(days or 0) * 86400 + hours * 3600 + minutes * 60 + seconds
+
+
+def _slurm_time(seconds: int) -> str:
+    days, rest = divmod(seconds, 86400)
+    clock = f"{rest // 3600:02d}:{rest % 3600 // 60:02d}:{rest % 60:02d}"
+    return f"{days}-{clock}" if days else clock
+
+
+def scale_script(text: str, indices: list[int], mem_factor: int, time_factor: int) -> str:
+    """The array script restricted to `indices`, with scaled --mem / --time."""
+    def array(match):
+        return f"{match[1]}{','.join(map(str, indices))}{match[2] or ''}"
+
+    def mem(match):
+        mb = int(match[2]) * (1024 if match[3] == "G" else 1)
+        mb = max(mb, min(mb * mem_factor, MAX_MEM_MB))
+        return f"{match[1]}{mb // 1024}G" if mb % 1024 == 0 else f"{match[1]}{mb}M"
+
+    def limit(match):
+        old = _seconds(match[2])
+        return f"{match[1]}{_slurm_time(max(old, min(old * time_factor, MAX_TIME_S)))}"
+
+    text = re.sub(r"^(#SBATCH --array=)[^%\n]+(%\d+)?", array, text, count=1, flags=re.M)
+    if mem_factor > 1:
+        text = re.sub(r"^(#SBATCH --mem=)(\d+)([GM])", mem, text, flags=re.M)
+    if time_factor > 1:
+        text = re.sub(r"^(#SBATCH --time=)([\d:-]+)", limit, text, flags=re.M)
+    return text
+
+
+def _sbatch(args: list[str]) -> str:
+    out = _run(["sbatch", "--parsable", *args])
+    job = (out or "").strip().split(";")[0]
+    if not job.isdigit():
+        raise RetryError(f"sbatch failed for {args[-1]}")
+    return job
+
+
+def _bids_schedule(output_path: str, names: Path, script: Path) -> str:
+    """Unlock the failed subjects' partial output, then sbatch -- as a normal
+    submit does. The unlock is real I/O, so a login node sends it to srun."""
+    cmd = ["bash", "-c", 'source "$0"; annex_schedule_batch "$@"', str(SCRIPT_DIR / "lib_annex_paths.sh"),
+           output_path, str(names), str(script), "--root-files"]
+    done = subprocess.run(compute_node_cmd(cmd, time="01:00:00", mem="4G"),
+                          capture_output=True, text=True, timeout=1500)
+    job = done.stdout.strip().rsplit("\n", 1)[-1]
+    if done.returncode != 0 or not job.isdigit():
+        raise RetryError(f"unlock/submit failed: {done.stderr.strip()[-300:]}")
+    return job
+
+
+def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tuple[str, str]:
+    """Resubmit the failed indices plus a new finish job. Marked in the record
+    BEFORE sbatch: a crash may lose a retry, never cause a second one."""
+    script = record_dir / "retry.sh"
+    text = scale_script((record_dir / "array.sh").read_text(), action.indices,
+                        action.mem_factor, action.time_factor)
+    finish = str(record_dir / "finish.sh")
+    if dry_run:
+        print(f"would sbatch {script} (--array={action.indices}) and then {finish}")
+        return "DRY", "DRY"
+    script.write_text(text)
+    script.chmod(0o755)
+    record["retry"] = {}
+    save_json(record_dir / "record.json", record)
+    if record["kind"] == "bids":
+        names = record_dir / "retry_names.txt"
+        subjects = _subjects(record_dir)
+        names.write_text("".join(f"{subjects[i]}\n" for i in action.indices))
+        array_id = _bids_schedule(record["output_path"], names, script)
+    else:
+        array_id = _sbatch([str(script)])
+    # "none" until the finish job exists, so the old one is never read instead.
+    record["retry"] = {"array_id": array_id, "finish_id": "none"}
+    save_json(record_dir / "record.json", record)
+    record["retry"]["finish_id"] = _sbatch([f"--dependency=afterany:{array_id}", finish])
+    save_json(record_dir / "record.json", record)
+    return array_id, record["retry"]["finish_id"]

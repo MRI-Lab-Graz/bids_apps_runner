@@ -158,3 +158,93 @@ def test_the_next_batch_does_not_supersede(tmp_path, slurm):
     make_record(tmp_path, "21", subjects=("c", "d"), submitted="2026-01-02T00:00:00")
     slurm.set(jobs={**_failed("11"), **_failed("21")})
     assert [a.kind for _, _, a in nc.assess_all(slurm.root)] == ["retry", "retry"]
+
+
+def _setup_retry(tmp_path, slurm, monkeypatch, kind="connectoflow"):
+    rec = make_record(tmp_path, kind=kind, subjects=("sub-a", "sub-b", "sub-c", "sub-d"))
+    output = tmp_path / "output"
+    output.mkdir()
+    data = json.loads((rec / "record.json").read_text())
+    data["output_path"] = str(output)
+    job_record.save_json(rec / "record.json", data)
+    return rec, data
+
+
+def _tree(path):
+    return {p.name: p.read_text() for p in path.iterdir()}
+
+
+def test_retry_resubmits_only_the_failed_indices_with_more_resources(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch)
+    action = nc.Action("retry", "x", [0, 3], 2, 2)
+    ids = nc.retry(rec, record, action, dry_run=False)
+    script = (rec / "retry.sh").read_text()
+    assert "#SBATCH --array=0,3%25" in script
+    assert "#SBATCH --mem=16G" in script
+    assert "#SBATCH --time=04:00:00" in script
+    array_call, finish_call = slurm.calls("sbatch")
+    assert array_call.endswith(str(rec / "retry.sh"))
+    assert f"--dependency=afterany:{ids[0]}" in finish_call and finish_call.endswith(str(rec / "finish.sh"))
+    saved = json.loads((rec / "record.json").read_text())
+    assert saved["retry"] == {"array_id": ids[0], "finish_id": ids[1]}
+
+
+@pytest.mark.parametrize("mem,time,want_mem,want_time", [
+    ("96G", "18-00:00:00", "128G", "20-00:00:00"),
+    ("4000M", "20:00:00", "8000M", "1-16:00:00"),
+])
+def test_scaling_formats_and_caps(mem, time, want_mem, want_time):
+    out = nc.scale_script(f"#SBATCH --array=0-1\n#SBATCH --mem={mem}\n#SBATCH --time={time}\n", [1], 2, 2)
+    assert f"--mem={want_mem}\n" in out and f"--time={want_time}\n" in out
+    assert "#SBATCH --array=1\n" in out
+
+
+def test_bids_retry_unlocks_only_the_failed_subjects(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch, kind="bids")
+    output = tmp_path / "output"
+    for name in ("sub-a", "sub-b", "sub-c"):
+        (output / name).mkdir()
+    seen = tmp_path / "unlock_args"
+    tool = tmp_path / "fake-schedule"
+    tool.write_text(f"#!/bin/sh\necho \"$@\" > '{seen}'\necho 555\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("ANNEX_SLURM_SCHEDULE", str(tool))
+    ids = nc.retry(rec, record, nc.Action("retry", "x", [1]), dry_run=False)
+    assert ids[0] == "555"
+    assert (rec / "retry_names.txt").read_text() == "sub-b\n"
+    assert "-o sub-b " in seen.read_text() and "sub-a" not in seen.read_text()
+    assert "--dependency=afterany:555" in slurm.calls("sbatch")[-1]
+
+
+def test_a_failed_submit_is_never_retried_again(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch)
+    slurm.set(sbatch_fails=True, jobs=_failed("11"))
+    with pytest.raises(nc.RetryError):
+        nc.retry(rec, record, nc.Action("retry", "x", [0]), dry_run=False)
+    assert json.loads((rec / "record.json").read_text())["retry"] == {}
+    (_, _, again), = nc.assess_all(slurm.root)
+    assert again.kind == "needs_you"
+    assert len(slurm.calls("sbatch")) == 1
+
+
+def test_finish_submit_failure_does_not_read_the_old_finish_job(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch)
+    (rec / "finish.sh").unlink()
+    monkeypatch.setattr(nc, "_sbatch", lambda args, calls=iter(["901"]): next(calls, None) or _raise())
+    with pytest.raises(nc.RetryError):
+        nc.retry(rec, record, nc.Action("retry", "x", [0]), dry_run=False)
+    slurm.set(jobs={"901": ["901_0|COMPLETED"], "12": ["12|COMPLETED"]})
+    (_, _, again), = nc.assess_all(slurm.root)
+    assert again.kind == "needs_you"
+
+
+def _raise():
+    raise nc.RetryError("finish")
+
+
+def test_dry_run_changes_nothing(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch, kind="bids")
+    before = _tree(rec)
+    nc.retry(rec, record, nc.Action("retry", "x", [0]), dry_run=True)
+    assert _tree(rec) == before
+    assert slurm.calls("sbatch") == []
