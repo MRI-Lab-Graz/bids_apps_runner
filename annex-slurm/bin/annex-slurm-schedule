@@ -40,11 +40,18 @@ unlock_path() {
         # Only symlinks are locked annexed content; a regular file needs
         # nothing, and a directory is unlocked recursively by git.
         [[ -d "$p" && ! -L "$p" ]] || [[ -L "$p" ]] || return 0
+        local had_lock=false
+        [[ -e .git/index.lock ]] && had_lock=true
         # Its "unlock <file> ok" must not reach stdout: the caller reads the job id there.
         if timeout --kill-after=5 "$ANNEX_UNLOCK_TIMEOUT" git annex unlock -- "$p" >&2 2>/dev/null; then
             return 0
         fi
         git_unlock_hung=true
+        # The killed git leaves its empty index.lock behind, which fails the
+        # next finish job (2026-11-28, two poly repos). Only remove our own.
+        if ! $had_lock && [[ -f .git/index.lock && ! -s .git/index.lock ]]; then
+            rm -f .git/index.lock
+        fi
         echo "annex-slurm-schedule: git annex unlock did not finish in ${ANNEX_UNLOCK_TIMEOUT}s -- unlocking by copy from here on" >&2
     fi
     if [[ -L "$p" ]]; then

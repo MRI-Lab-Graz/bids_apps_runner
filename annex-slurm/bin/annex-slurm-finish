@@ -135,20 +135,6 @@ actual=$(git -c core.quotePath=false ls-tree -r "$tree" -- "${paths[@]}" | LC_AL
 }
 
 commit=$(git commit-tree "$tree" -p HEAD -m "$message")
-branch=$(git symbolic-ref --short HEAD)
-git update-ref "refs/heads/$branch" "$commit"
-git push origin "$branch"
-[[ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" == "$commit" ]] \
-    || { echo "push did not land" >&2; exit 1; }
-
-# The real index never learns about paths committed via the temp index
-# above -- confirmed real gap: a later `git annex unlock` on such a path
-# fails with "did not match any file(s) known to git". Sync it too. Tried
-# `git annex fromkey --force` first -- it no-ops silently (reports "ok")
-# because the working-tree symlink already matches, so it never touches the
-# index. Read each path's already-computed tree entry straight out of the
-# tree object instead (pure object-graph read) and stage it directly.
-git ls-tree -r "$tree" -- "${paths[@]}" | git update-index --index-info
 
 # 3) push content via rsync, not `git annex copy`: copy's P2P protocol reads
 #    local content to stream it, re-triggering the same reconciliation hang
@@ -204,5 +190,25 @@ git annex merge >/dev/null
 # non-fast-forward here means the server's branch moved independently --
 # fail loudly rather than force.
 git push origin git-annex || { echo "annex-slurm-finish: could not push git-annex branch (diverged?) -- content is on $remote but its location log is not" >&2; exit 1; }
+
+# 4) publish the commit LAST. Everything above can fail (killed job, full
+# remote, bad link) and must leave the branch untouched: a committed path is
+# skipped by the next run, so publishing early means the content is never sent.
+# Real incident (2026-11-28, poly fMRIPrep): a stale index.lock stopped the
+# tool after the push and before the copy, listing ~7000 files without content.
+branch=$(git symbolic-ref --short HEAD)
+git push origin "$commit:refs/heads/$branch"
+[[ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" == "$commit" ]] \
+    || { echo "push did not land" >&2; exit 1; }
+git update-ref "refs/heads/$branch" "$commit"
+
+# The real index never learns about paths committed via the temp index
+# above -- confirmed real gap: a later `git annex unlock` on such a path
+# fails with "did not match any file(s) known to git". Sync it too. Tried
+# `git annex fromkey --force` first -- it no-ops silently (reports "ok")
+# because the working-tree symlink already matches, so it never touches the
+# index. Read each path's already-computed tree entry straight out of the
+# tree object instead (pure object-graph read) and stage it directly.
+git ls-tree -r "$tree" -- "${paths[@]}" | git update-index --index-info
 
 echo "OK: $(git rev-parse --short "$commit") pushed, ${#annexed[@]} object(s) content-verified on $remote, $((${#paths[@]} - ${#annexed[@]})) plain symlink(s)."

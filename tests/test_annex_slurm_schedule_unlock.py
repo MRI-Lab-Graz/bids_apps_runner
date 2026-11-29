@@ -143,3 +143,26 @@ def test_only_the_job_id_reaches_stdout(env):
     assert r.returncode == 0, r.stderr
     assert r.stdout == "4242\n"
     assert "unlock sub-01/a.html ok" in r.stderr
+
+
+# An `unlock` that takes the index lock, like git does, and then hangs.
+LOCKING_GIT = "#!/bin/sh\nmkdir -p .git; : > .git/index.lock\nsleep 60\n"
+
+
+def test_lock_left_by_a_killed_unlock_is_removed(env):
+    """2026-11-28: the timeout killed `git annex unlock` and its empty
+    index.lock stayed, failing the next finish job on both repos."""
+    ds, _, _ = env
+    _annexed(ds, "sub-01/a.html")
+    r, _ = _run(env, LOCKING_GIT, "sub-01/a.html")
+    assert r.returncode == 0, r.stderr
+    assert not (ds / ".git/index.lock").exists()
+
+
+def test_a_lock_that_was_already_there_is_not_ours_to_remove(env):
+    ds, _, _ = env
+    _annexed(ds, "sub-01/a.html")
+    (ds / ".git/index.lock").touch()
+    r, _ = _run(env, HANGING_GIT, "sub-01/a.html")
+    assert r.returncode == 0, r.stderr
+    assert (ds / ".git/index.lock").exists()
