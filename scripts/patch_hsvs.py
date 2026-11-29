@@ -8,13 +8,37 @@ as CSF. https://github.com/MRtrix3/mrtrix3/issues/2365 (fixed upstream by PR
 if all eight image corners are "inside" (upstream's criterion), it uses the
 structure's own FreeSurfer voxels instead. Otherwise nothing changes.
 
+Each time it does that, it leaves
+<output>/sub-X/sub-X_desc-<structure>_mrtrix2365.txt, committed with the
+subject's output; count those files to report affected subjects.
+
 The copy is bound read-only over the original in the container
 (bids_app.apptainer_args). Standard library only. Usage:
     patch_hsvs.py ORIGINAL_hsvs.py PATCHED_hsvs.py
 """
 import sys
 
-GUARD = '''def guard_filled_image(name, labels, aparc_image, template_image):
+GUARD = '''# The app's output directory as mounted in the container.
+MARKER_ROOT = '/output'
+
+
+def mark_filled_image(name, labels):
+  """Record in the subject's output that the #2365 workaround was used (the warning does not reach the job log)."""
+  subject = os.path.basename(os.path.abspath(app.ARGS.input)).split('_')[0]
+  if not os.path.isdir(MARKER_ROOT):
+    app.warn('no marker written: ' + MARKER_ROOT + ' is not mounted')
+    return
+  directory = os.path.join(MARKER_ROOT, subject)
+  os.makedirs(directory, exist_ok=True)
+  marker = os.path.join(directory, subject + '_desc-' + ''.join(c for c in name if c.isalnum()) + '_mrtrix2365.txt')
+  if os.path.lexists(marker):  # a committed marker is a read-only annex link
+    os.remove(marker)
+  with open(marker, 'w') as handle:
+    handle.write('MRtrix3 issue #2365: mesh2voxel filled the whole image; the FreeSurfer voxels were used instead.\\n'
+                 'structure: ' + name + '\\nlabels: ' + ' '.join(str(label) for label in labels) + '\\n')
+
+
+def guard_filled_image(name, labels, aparc_image, template_image):
   """Local workaround for MRtrix3 issue #2365 (mesh2voxel filling the whole image)."""
   size = image.Header(name + '.mif').size()
   corners = ' '.join('-coord %d 0,%d' % (axis, size[axis] - 1) for axis in range(3))
@@ -28,6 +52,7 @@ GUARD = '''def guard_filled_image(name, labels, aparc_image, template_image):
     run.command('mrcalc ' + mask + ' ' + target)
   else:
     run.command('mrcalc ' + mask + ' - | mrgrid - regrid -template ' + template_image + ' -interp nearest ' + target)
+  mark_filled_image(name, labels)
 
 
 '''

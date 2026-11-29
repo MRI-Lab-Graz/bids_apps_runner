@@ -6,6 +6,7 @@ labels). The patch detects that (all eight image corners inside, the criterion o
 upstream PR #3391) and uses the structure's own voxels instead. It must do
 nothing otherwise. The end-to-end check with real MRtrix runs on a compute node.
 """
+import os
 import sys
 import types
 from pathlib import Path
@@ -55,7 +56,7 @@ def test_patching_twice_is_refused():
         patch_hsvs.patch(patch_hsvs.patch(ORIGINAL))
 
 
-def run_guard(corner_min, template="aparc.mif"):
+def run_guard(corner_min, template="aparc.mif", marker_root="/hsvs-no-such-dir", subject_dir="/fs/sub-14"):
     """Execute the inserted guard against a recording stand-in for MRtrix's `run`."""
     commands, warnings = [], []
 
@@ -65,10 +66,13 @@ def run_guard(corner_min, template="aparc.mif"):
 
     scope = {
         "run": types.SimpleNamespace(command=command),
-        "app": types.SimpleNamespace(warn=warnings.append, cleanup=lambda p: None),
+        "app": types.SimpleNamespace(warn=warnings.append, cleanup=lambda p: None,
+                                     ARGS=types.SimpleNamespace(input=subject_dir)),
         "image": types.SimpleNamespace(Header=lambda p: types.SimpleNamespace(size=lambda: [256, 200, 100])),
+        "os": os,
     }
     exec(patch_hsvs.GUARD, scope)
+    scope["MARKER_ROOT"] = str(marker_root)
     scope["guard_filled_image"]("Left-vessel", [30], "aparc.mif", template)
     return commands, warnings
 
@@ -86,14 +90,41 @@ def test_a_filled_image_is_replaced_by_the_structures_own_voxels():
     assert "Left-vessel" in warnings[0] and "2365" in warnings[0]
 
 
+def test_a_filled_image_leaves_a_marker_in_the_subjects_output(tmp_path):
+    run_guard(1.0, marker_root=tmp_path, subject_dir="/fmriprep/sourcedata/freesurfer/sub-P112/")
+    marker = tmp_path / "sub-P112" / "sub-P112_desc-Leftvessel_mrtrix2365.txt"
+    assert "labels: 30" in marker.read_text()
+
+
+def test_a_normal_structure_leaves_no_marker(tmp_path):
+    run_guard(0.0, marker_root=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_a_rerun_replaces_a_locked_annexed_marker(tmp_path):
+    marker = tmp_path / "sub-14" / "sub-14_desc-Leftvessel_mrtrix2365.txt"
+    marker.parent.mkdir()
+    marker.symlink_to(tmp_path / "gone" / "object")
+    run_guard(1.0, marker_root=tmp_path)
+    assert not marker.is_symlink() and "labels: 30" in marker.read_text()
+
+
+def test_without_a_mounted_output_nothing_is_created(tmp_path):
+    _, warnings = run_guard(1.0, marker_root=tmp_path / "absent")
+    assert not (tmp_path / "absent").exists() and any("no marker" in w for w in warnings)
+
+
 def test_several_labels_are_summed_and_regridded_to_a_separate_template():
     commands, warnings = [], []
     scope = {
         "run": types.SimpleNamespace(command=lambda c: commands.append(c) or types.SimpleNamespace(stdout="1\n")),
-        "app": types.SimpleNamespace(warn=warnings.append, cleanup=lambda p: None),
+        "app": types.SimpleNamespace(warn=warnings.append, cleanup=lambda p: None,
+                                     ARGS=types.SimpleNamespace(input="/fs/sub-14")),
         "image": types.SimpleNamespace(Header=lambda p: types.SimpleNamespace(size=lambda: [4, 4, 4])),
+        "os": os,
     }
     exec(patch_hsvs.GUARD, scope)
+    scope["MARKER_ROOT"] = "/hsvs-no-such-dir"
     scope["guard_filled_image"]("Left_LatVent_ChorPlex", [4, 31], "aparc.mif", "template.mif")
     assert "aparc.mif 4 -eq aparc.mif 31 -eq -add" in commands[-1]
     assert "mrgrid - regrid -template template.mif -interp nearest" in commands[-1]
