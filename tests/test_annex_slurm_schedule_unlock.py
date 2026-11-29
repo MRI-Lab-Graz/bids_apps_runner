@@ -130,3 +130,16 @@ def test_broken_annexed_symlink_is_left_in_place_and_sbatch_still_runs(env):
     assert r.returncode == 0, r.stderr
     assert (ds / "sub-01/gone.html").is_symlink()
     assert (tmp / "sbatch.log").exists()
+
+
+def test_only_the_job_id_reaches_stdout(env):
+    """2026-11-28: `git annex unlock` prints "unlock <file> ok" on stdout, which
+    reached annex_schedule_batch's job id. 415 MRIQC subjects were submitted
+    with no finish job chained."""
+    ds, bindir, _ = env
+    (bindir / "sbatch").write_text("#!/bin/sh\necho 4242\n")
+    _annexed(ds, "sub-01/a.html")
+    r, _ = _run(env, "#!/bin/sh\necho 'unlock sub-01/a.html ok'\n", "sub-01/a.html")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == "4242\n"
+    assert "unlock sub-01/a.html ok" in r.stderr

@@ -40,7 +40,8 @@ unlock_path() {
         # Only symlinks are locked annexed content; a regular file needs
         # nothing, and a directory is unlocked recursively by git.
         [[ -d "$p" && ! -L "$p" ]] || [[ -L "$p" ]] || return 0
-        if timeout --kill-after=5 "$ANNEX_UNLOCK_TIMEOUT" git annex unlock -- "$p" 2>/dev/null; then
+        # Its "unlock <file> ok" must not reach stdout: the caller reads the job id there.
+        if timeout --kill-after=5 "$ANNEX_UNLOCK_TIMEOUT" git annex unlock -- "$p" >&2 2>/dev/null; then
             return 0
         fi
         git_unlock_hung=true
