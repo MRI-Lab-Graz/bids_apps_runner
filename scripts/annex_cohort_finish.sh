@@ -27,6 +27,8 @@
 #       --root-files    Also commit non-hidden files in the dataset root
 #       --extra PATH    Also commit everything under PATH (relative to DIR);
 #                       repeatable, e.g. .slurm_logs/<ds>, subregion_results
+#       --flag-missing  Exit 3 if a listed name has no output at all (everything
+#                       else is still committed)
 #       --chunk N       Max paths per annex-slurm-finish call (default 2000)
 #       --dry-run       List what would be committed, change nothing
 #
@@ -41,7 +43,7 @@ REPO_DIR="$(dirname "$SCRIPT_DIR")"
 # shellcheck source=lib_annex_paths.sh
 source "${SCRIPT_DIR}/lib_annex_paths.sh"
 
-DATASET_DIR="" SUBJECT_LIST="" MESSAGE="" CHUNK=2000 ROOT_FILES=false DRY_RUN=false
+DATASET_DIR="" SUBJECT_LIST="" MESSAGE="" CHUNK=2000 ROOT_FILES=false DRY_RUN=false FLAG_MISSING=false
 EXTRAS=()
 
 log()  { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
@@ -58,6 +60,7 @@ while [[ $# -gt 0 ]]; do
         --extra)       EXTRAS+=("$2"); shift 2 ;;
         --chunk)       CHUNK="$2"; shift 2 ;;
         --dry-run)     DRY_RUN=true; shift ;;
+        --flag-missing) FLAG_MISSING=true; shift ;;
         -h|--help)     usage ;;
         *) die "Unknown option: $1" ;;
     esac
@@ -157,11 +160,12 @@ mapfile -t NAMES < <(sed 's/[[:space:]]//g' "$SUBJECT_LIST" | grep -v '^$')
 (( ${#NAMES[@]} > 0 )) || die "Subject list is empty: ${SUBJECT_LIST}"
 log "Dataset: ${DATASET_DIR} -- ${#NAMES[@]} name(s) from ${SUBJECT_LIST}"
 
-failed=()
+failed=() missing=()
 for name in "${NAMES[@]}"; do
     mapfile -t entries < <(annex_entries_for_names "$DATASET_DIR" "$name")
     if (( ${#entries[@]} == 0 )); then
         warn "${name}: no output found in the dataset (array task failed or not run?) -- skipping"
+        missing+=("$name")
         continue
     fi
     commit_group "$name" "${entries[@]}" || failed+=("$name")
@@ -181,5 +185,9 @@ fi
 if (( ${#failed[@]} > 0 )); then
     echo "[ERROR] ${#failed[@]} group(s) failed: ${failed[*]}" >&2
     exit 1
+fi
+if $FLAG_MISSING && (( ${#missing[@]} > 0 )); then
+    echo "[ERROR] ${#missing[@]} listed name(s) have no output: ${missing[*]}" >&2
+    exit 3
 fi
 log "OK: all listed output committed and verified."

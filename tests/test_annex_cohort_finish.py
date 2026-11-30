@@ -403,3 +403,14 @@ def test_requires_a_dataset_that_looks_like_a_repo(run, ds):
     proc, _ = run()
     assert proc.returncode != 0
     assert "Not a git" in proc.stderr
+
+
+@pytest.mark.parametrize("flags, expected_rc", [((), 0), (("--flag-missing",), 3)])
+def test_listed_subject_without_output_is_reported_only_when_asked(run, ds, flags, expected_rc):
+    """Opt-in: finish jobs generated before this flag run under `set -e` and
+    would stop their batch chain on a new exit code."""
+    _touch(ds, "sub-01/a.txt")
+    proc, calls = run(*flags, subjects=("sub-01", "sub-02"))
+    assert proc.returncode == expected_rc, proc.stderr
+    assert (ds / "sub-01" / "a.txt").is_symlink()  # the others are still committed
+    assert "sub-02: no output found" in proc.stderr

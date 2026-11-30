@@ -65,7 +65,7 @@
 #   -c CONFIG      Path to config JSON  (default: configs/cohort_hpc_example.json)
 #   -d DATASET_ID  Process only this dataset (can be repeated)
 #   --dry-run      Print commands without executing
-#   --resume       Skip datasets whose subject list or job script already exist
+#   --resume       Reuse existing subject lists (job scripts are always regenerated)
 #   --pilot        submit only: narrow to one randomly-chosen subject per
 #                  dataset (separate _pilot-suffixed subject list/array
 #                  script, never touches the real cohort's files) -- a real
@@ -1096,18 +1096,16 @@ schedule_one_batch() {
 
     log "[$ds] ${n_subjects} subjects${batch_label}"
 
-    if [[ -f "$array_script" ]] && $RESUME; then
-        log "[$ds] Array script exists, skipping generation (--resume)"
-    else
-        log "[$ds] Generating array script${batch_label}..."
-        run python3 "${SCRIPT_DIR}/hpc_datalad_runner.py" \
-            --config "$CONFIG" \
-            --array-mode \
-            --dataset-id "$ds" \
-            --subject-list "$subj_list" \
-            --output "$array_script" \
-            || { warn "[$ds] Script generation failed${batch_label}"; return 1; }
-    fi
+    # Always regenerated, --resume too: an existing script may come from another
+    # round sharing this generated/ dir and read that round's subject list.
+    log "[$ds] Generating array script${batch_label}..."
+    run python3 "${SCRIPT_DIR}/hpc_datalad_runner.py" \
+        --config "$CONFIG" \
+        --array-mode \
+        --dataset-id "$ds" \
+        --subject-list "$subj_list" \
+        --output "$array_script" \
+        || { warn "[$ds] Script generation failed${batch_label}"; return 1; }
 
     if [[ ! -d "${output_clone}/.datalad" ]]; then
         warn "[$ds] Output not cloned at ${output_clone} – run setup first"
@@ -1231,14 +1229,19 @@ cd "${output_clone}"
 # too, never silently abandoned as untracked. --root-files catches the loose
 # report files BIDS apps write next to the subject directories; the array's
 # own SLURM logs live inside the dataset (see hpc_datalad_runner.py).
+# Exit 3 = everything present is committed, but a listed subject has no output:
+# the chain still continues, and the job fails at the very end.
+missing=0
 "${REPO_DIR}/scripts/annex_cohort_finish.sh" -d "${output_clone}" -s "${subj_list}" \\
     -m "${commit_prefix}${APP_NAME} array ${job_id} for ${ds}${batch_label}" \\
-    --root-files --extra ".slurm_logs/${ds}"
+    --root-files --extra ".slurm_logs/${ds}" --flag-missing \\
+    || { rc=\$?; (( rc == 3 )) || { _notify_failure; exit "\$rc"; }; missing=1; }
 
-"${REPO_DIR}/scripts/notify_ntfy.sh" "Cohort finish OK: ${ds}" "${ds}${batch_label} committed + pushed: array job ${job_id}, ${n_subjects} subjects (commit \$(git rev-parse --short HEAD))." default white_check_mark >/dev/null 2>&1 || true
+(( missing )) || "${REPO_DIR}/scripts/notify_ntfy.sh" "Cohort finish OK: ${ds}" "${ds}${batch_label} committed + pushed: array job ${job_id}, ${n_subjects} subjects (commit \$(git rev-parse --short HEAD))." default white_check_mark >/dev/null 2>&1 || true
 # >>> continue >>>
 ${continue_block}
 # <<< continue <<<
+if (( missing )); then _notify_failure; exit 3; fi
 EOF
     chmod +x "$finish_script"
 
