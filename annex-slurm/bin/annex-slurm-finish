@@ -72,6 +72,7 @@ trap 'rm -f "$tmpidx" "$objfile"' EXIT
 #    contentlocation -- so `fromkey` recreates the symlink from the already-
 #    known key without needing setkey to ever finish cleanly.
 keys=(); annexed=()
+index_lock=$(git rev-parse --git-path index.lock)
 for p in "${paths[@]}"; do
     # A plain symlink (recon-all's surf/lh.pial -> lh.pial.T1) is not annexed
     # content: it is committed as the link itself (the staging step below
@@ -89,7 +90,16 @@ for p in "${paths[@]}"; do
     # target-path string length), not the real content size, and wrongly
     # fails the size check below against contentlocation's real size.
     size=$(stat -L -c%s -- "$p")
-    timeout --kill-after=10 30 git annex setkey "$key" -- "$p" >/dev/null 2>&1 || true
+    had_lock=false; [[ -e "$index_lock" ]] && had_lock=true
+    rc=0
+    timeout --kill-after=10 30 git annex setkey "$key" -- "$p" >/dev/null 2>&1 || rc=$?
+    # A killed git (124/137) leaves its empty index.lock, which fails every
+    # later index write, here and in later finishes (2026-11-30, poly
+    # fMRIPrep). Only remove one that appeared during our own setkey.
+    if (( rc == 124 || rc == 137 )) && ! $had_lock && [[ -f "$index_lock" && ! -s "$index_lock" ]]; then
+        rm -f "$index_lock"
+        echo "annex-slurm-finish: removed the index.lock left by a killed setkey ($p)" >&2
+    fi
     [[ -L "$p" ]] || git annex fromkey "$key" -- "$p"
     actual=$(git annex contentlocation "$key" | xargs stat -c%s)
     [[ "$actual" == "$size" ]] || { echo "SIZE MISMATCH after setkey: $p" >&2; exit 1; }

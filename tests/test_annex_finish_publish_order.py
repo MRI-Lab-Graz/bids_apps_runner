@@ -71,3 +71,37 @@ def test_stale_index_lock_never_leaves_a_listed_file_without_content(tmp_path):
         assert (origin / "a.txt").read_text() == "data\n"
     else:
         assert head(clone) == head(origin)
+
+
+def test_lock_left_by_a_killed_setkey_is_removed(tmp_path):
+    # 2026-11-30, poly fMRIPrep: a setkey killed on its timeout left an empty
+    # index.lock; every later index write of the finish job failed on it.
+    origin, clone, _ = _repos(tmp_path)
+    (clone / "a.txt").write_text("data\n")
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    # `timeout --kill-after=10 30 CMD...`: run CMD, then die as if SIGKILLed.
+    (stub / "timeout").write_text('#!/bin/sh\nshift 2\n"$@"\n: > .git/index.lock\nexit 137\n')
+    (stub / "timeout").chmod(0o755)
+
+    r = finish(clone, {**ENV, "PATH": f"{stub}:{ENV['PATH']}"})
+
+    assert r.returncode == 0, r.stderr
+    assert not (clone / ".git" / "index.lock").exists()
+    assert "a.txt" in run("git", "ls-files", cwd=clone)
+    assert (origin / "a.txt").read_text() == "data\n"
+
+
+def test_a_lock_that_was_there_before_setkey_is_not_removed(tmp_path):
+    _, clone, _ = _repos(tmp_path)
+    (clone / "a.txt").write_text("data\n")
+    lock = clone / ".git" / "index.lock"
+    lock.touch()
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "timeout").write_text('#!/bin/sh\nshift 2\n"$@"\nexit 137\n')
+    (stub / "timeout").chmod(0o755)
+
+    finish(clone, {**ENV, "PATH": f"{stub}:{ENV['PATH']}"})
+
+    assert lock.exists()
