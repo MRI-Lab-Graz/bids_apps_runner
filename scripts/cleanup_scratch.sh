@@ -23,7 +23,7 @@
 #
 # Scratch roots are discovered dynamically, not hardcoded: every
 # .paths.scratch_dir found across configs/*.json and
-# projects/*/logs/cohort/*.json that starts with --scope-prefix (default
+# projects/*/logs/cohort/*.json (plus any --config-dir) that starts with --scope-prefix (default
 # /cl_tmp/mrilabgraz) -- new studies land here all the time and shouldn't
 # need this script edited to be covered.
 #
@@ -38,6 +38,7 @@
 #   scripts/cleanup_scratch.sh --min-age-days 3
 #   scripts/cleanup_scratch.sh --live --min-age-days 3
 #   scripts/cleanup_scratch.sh --scope-prefix /cl_tmp/mrilab
+#   scripts/cleanup_scratch.sh --config-dir /cl_tmp/.../configs  # configs outside the repo (repeatable)
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,6 +58,7 @@ fi
 MIN_AGE_DAYS=7
 LIVE=false
 SCOPE_PREFIXES=()
+CONFIG_DIRS=("${REPO_DIR}/configs" "${REPO_DIR}/projects")
 
 usage() {
     grep '^#' "$0" | sed '1d;s/^# \{0,1\}//'
@@ -74,6 +76,7 @@ while [[ $# -gt 0 ]]; do
         # substring-matching "/cl_tmp/mrilabgraz/..." too, since that's fragile
         # if either directory naming ever changes).
         --scope-prefix)  SCOPE_PREFIXES+=("$2"); shift 2 ;;
+        --config-dir)    CONFIG_DIRS+=("$2"); shift 2 ;;
         -h|--help)       usage ;;
         *) echo "Unknown option: $1" >&2; usage ;;
     esac
@@ -92,7 +95,7 @@ _in_scope() {
 
 # ── Discover scratch roots from every known config, not a hardcoded list ──
 mapfile -t ALL_SCRATCH_DIRS < <(
-    find "${REPO_DIR}/configs" "${REPO_DIR}/projects" -name "*.json" -type f 2>/dev/null \
+    find "${CONFIG_DIRS[@]}" -name "*.json" -type f 2>/dev/null \
         -exec jq -r '.paths.scratch_dir // empty' {} \; 2>/dev/null \
         | sort -u
 )
