@@ -826,6 +826,17 @@ update_main_input() {
 }
 
 filter_extra_inputs() {
+    local name url clone branch
+    # The filter asks the clone which subjects exist, so update it first: a
+    # stale one silently drops new subjects from the list (2026-11-29).
+    PREFETCH_LOG_DIR="${LOG_DIR_BASE}/${1}"
+    mkdir -p "$PREFETCH_LOG_DIR" 2>/dev/null || true
+    while IFS=$'\t' read -r name url clone branch; do
+        [[ -n "$name" ]] || continue
+        # </dev/null: srun would otherwise swallow the rest of the list.
+        run run_prefetch "${1}_${name}" "cd '${clone}' && $(checkout_branch_cmd "$branch")'$(prefetch_datalad_bin)' update --how merge" </dev/null \
+            || { warn "[$1] Update of extra input '${name}' failed"; return 1; }
+    done < <(python3 "${SCRIPT_DIR}/extra_inputs.py" list "$CONFIG" "$1")
     python3 "${SCRIPT_DIR}/extra_inputs.py" filter "$CONFIG" "$1" "$2" \
         || { warn "[$1] No subject exists in every extra input -- skipping"; return 1; }
 }
