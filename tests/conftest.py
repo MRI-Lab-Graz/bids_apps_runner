@@ -69,3 +69,16 @@ def _site_has_a_remote_server_by_default(monkeypatch):
 def _job_records_in_tmp(tmp_path_factory, monkeypatch):
     """Submit-script tests must never write into the real job records."""
     monkeypatch.setenv("PRISM_JOB_RECORDS", str(tmp_path_factory.mktemp("job_records")))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_srun_for_the_compute_node_check(monkeypatch):
+    """GUI routes ask a compute node whether the DataLad CLI runs; tests must
+    never reach a real scheduler. Tests that care re-patch this themselves."""
+    import compute_node_check
+
+    monkeypatch.setattr(
+        compute_node_check,
+        "datalad_works_on_compute_node_cached",
+        lambda python=None: (True, "stub"),
+    )

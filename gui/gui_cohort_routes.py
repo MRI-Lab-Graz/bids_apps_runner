@@ -312,6 +312,17 @@ def register_cohort_routes(
                 detail="Set." if value else "Not set -- fill in Advanced: SLURM Settings.",
             )
 
+        import compute_node_check  # lazy -- scripts/ is on sys.path at runtime
+
+        dl_ok, dl_detail = compute_node_check.datalad_works_on_compute_node_cached()
+        add(
+            "datalad_compute",
+            "DataLad runs on a compute node",
+            dl_ok is True,
+            blocking=dl_ok is not None,  # unknown (timeout) warns, never blocks
+            detail=dl_detail if dl_ok is not True else "OK.",
+        )
+
         # Only attempt to derive the full cohort config (and the checks that
         # depend on it -- container existence, GPU feasibility) once the
         # basics above are in place; derive_cohort_config would just raise

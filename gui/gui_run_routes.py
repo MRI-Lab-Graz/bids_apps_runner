@@ -938,10 +938,18 @@ def register_run_routes(
 
     @app.route("/check_hpc_environment", methods=["GET"])
     def check_hpc_environment():
+        # Ask a compute node: the login node's answer says nothing about
+        # where the job runs (2026-12-15). Unknown (timeout) -> local answer.
+        import compute_node_check  # lazy -- scripts/ is on sys.path at runtime
+
+        dl_ok, dl_detail = compute_node_check.datalad_works_on_compute_node_cached()
+        if dl_ok is None:
+            dl_ok = shutil.which("datalad") is not None
         return jsonify(
             {
                 "slurm": shutil.which("sbatch") is not None,
-                "datalad": shutil.which("datalad") is not None,
+                "datalad": bool(dl_ok),
+                "datalad_detail": dl_detail,
                 "git": shutil.which("git") is not None,
                 "git_annex": shutil.which("git-annex") is not None,
                 "apptainer": shutil.which("apptainer") is not None,

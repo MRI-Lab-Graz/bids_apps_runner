@@ -56,19 +56,47 @@ def is_datalad_dataset(path: str) -> bool:
     return False
 
 
+class DataLadUnavailableError(RuntimeError):
+    """DataLad is needed (the dataset is a DataLad dataset) but does not run.
+
+    Raised instead of skipping the step: a skipped fetch leaves the BIDS
+    tree empty and the container then fails identically for every subject
+    (2026-12-15, python3.10 venv on python3.12 compute nodes).
+    """
+
+
+def _datalad_probe() -> "tuple[bool, str]":
+    """Run the version command; return (works, detail)."""
+    try:
+        result = subprocess.run(
+            ["datalad", "--version"], capture_output=True, text=True, timeout=30
+        )
+    except FileNotFoundError:
+        return False, "`datalad` not found on PATH"
+    except (subprocess.TimeoutExpired, subprocess.SubprocessError) as exc:
+        return False, f"`datalad --version` failed: {exc}"
+    if result.returncode == 0:
+        return True, (result.stdout or "").strip()
+    return False, (result.stderr or result.stdout or "").strip()[-500:]
+
+
 def check_datalad_available() -> bool:
     """Check if DataLad is available in the system.
 
     Returns:
         True if DataLad is available, False otherwise
     """
-    try:
-        result = subprocess.run(
-            ["datalad", "--version"], capture_output=True, text=True, timeout=5
+    return _datalad_probe()[0]
+
+
+def require_datalad(action: str) -> None:
+    """Raise DataLadUnavailableError unless datalad runs on this host."""
+    ok, detail = _datalad_probe()
+    if not ok:
+        raise DataLadUnavailableError(
+            f"DataLad is required to {action} but does not run on this host "
+            f"({os.uname().nodename}): {detail}"
         )
-        return result.returncode == 0
-    except (subprocess.TimeoutExpired, FileNotFoundError, subprocess.SubprocessError):
-        return False
 
 
 def run_datalad_command(
@@ -168,9 +196,7 @@ def get_subject_data(bids_dir: str, subject: str, dry_run: bool = False) -> bool
     if not is_datalad_dataset(bids_dir):
         return True  # Not a DataLad dataset, no action needed
 
-    if not check_datalad_available():
-        logging.warning("DataLad not available, skipping data retrieval")
-        return True
+    require_datalad("retrieve subject data")
 
     # Ensure subject has 'sub-' prefix
     if not subject.startswith("sub-"):
@@ -205,9 +231,7 @@ def save_results(output_dir: str, subject: str, dry_run: bool = False) -> bool:
     if not is_datalad_dataset(output_dir):
         return True  # Not a DataLad dataset, no action needed
 
-    if not check_datalad_available():
-        logging.warning("DataLad not available, skipping result saving")
-        return True
+    require_datalad("save results")
 
     # Ensure subject has 'sub-' prefix
     if not subject.startswith("sub-"):
@@ -238,9 +262,7 @@ def unlock_dataset(dataset_dir: str, dry_run: bool = False) -> bool:
     if not is_datalad_dataset(dataset_dir):
         return True  # Not a DataLad dataset, no action needed
 
-    if not check_datalad_available():
-        logging.warning("DataLad not available, skipping unlock")
-        return True
+    require_datalad("unlock the dataset")
 
     logging.info(f"Unlocking DataLad dataset: {dataset_dir}")
 
