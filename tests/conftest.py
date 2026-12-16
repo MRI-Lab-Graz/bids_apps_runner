@@ -10,6 +10,14 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _git_identity(monkeypatch):
+    """CI runners have none, and the scripts under test run `git commit`."""
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "t@t")
+
+
+@pytest.fixture(autouse=True)
 def _gui_test_client_sends_auth_token():
     """The GUI never trusts loopback (shared login node), so every request
     needs the per-run token. Route tests get a client that sends whatever
