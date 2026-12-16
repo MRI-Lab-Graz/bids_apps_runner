@@ -1,4 +1,5 @@
 import re
+import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "submit_bids_cohort.sh"
@@ -197,3 +198,25 @@ class TestJobRecordForNightlyRetry:
         assert "--kind bids" in call
         assert '--output-path "$output_clone"' in call
         assert "|| warn" in call
+
+
+def test_finish_job_removes_only_its_own_arrays_scratch(tmp_path):
+    """Tasks killed at the time limit never reach their own `rm -rf`
+    (194 GB left behind, 2026-11-30), so the finish job sweeps them."""
+    source = _source()
+    template = source[source.find('cat > "$finish_script" <<EOF') :]
+    template = template[: template.find("\nEOF\n")]
+    line = next(l for l in template.splitlines() if "rm -rf" in l and "scratch_base" in l)
+    assert template.index(line) < template.index('annex_cohort_finish.sh" -d')
+
+    for name in ("ds1/42_0", "ds1/42_7", "ds1/421_0", "ds1/43_0", "ds2/42_0"):
+        (tmp_path / name).mkdir(parents=True)
+
+    def run(base):
+        # an unquoted heredoc expands ${...} when the finish script is written
+        script = line.replace("${scratch_base}", base).replace("${ds}", "ds1").replace("${job_id}", "42")
+        subprocess.run(["bash", "-euc", script], check=True)
+        return sorted(str(p.relative_to(tmp_path)) for p in tmp_path.glob("*/*"))
+
+    assert len(run("")) == 5  # no scratch_dir configured: touch nothing
+    assert run(str(tmp_path)) == ["ds1/421_0", "ds1/43_0", "ds2/42_0"]

@@ -62,7 +62,7 @@ def _run_finish_job(tmp_path, finish_rc: int):
 set -euo pipefail
 ds=ds1 job_id=1 job_name_suffix= finish_node_line= LOG_DIR_BASE={tmp_path} mail_lines=
 module_load_line= batch_label= n_subjects=2 REPO_DIR={tmp_path}/repo output_clone={out}
-subj_list=l commit_prefix= APP_NAME=app finish_script={job}
+subj_list=l commit_prefix= APP_NAME=app finish_script={job} scratch_base=
 continue_block='echo CONTINUE >> {calls}'
 cfg() {{ echo p; }}
 {heredoc}

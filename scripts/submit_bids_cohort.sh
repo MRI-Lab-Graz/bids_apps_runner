@@ -1176,6 +1176,9 @@ TOTAL_SUBJECTS=\$(wc -l < \"${SUBJ_LISTS_DIR}/${ds}_subjects.txt\" 2>/dev/null |
     default tada >/dev/null 2>&1 || true"
     fi
 
+    local scratch_base
+    scratch_base="$(cfg '.paths.scratch_dir // empty')"
+
     cat > "$finish_script" <<EOF
 #!/bin/bash
 #SBATCH --job-name=finish_${ds}${job_name_suffix}
@@ -1211,6 +1214,10 @@ _notify_failure() {
         high x >/dev/null 2>&1 || true
 }
 trap _notify_failure ERR
+# The array has ended (afterany). A task killed at its time limit never ran its
+# own scratch cleanup, so remove what this array left behind.
+# ponytail: a nightly retry array has a new job id and is not swept.
+if [[ -n "${scratch_base}" ]]; then rm -rf "${scratch_base}/${ds}/${job_id}_"* || true; fi
 # Compute nodes here can run a different system python3 than the login node
 # (observed 3.12 vs 3.10), and the system/uv-tool git-annex shares that
 # problem -- the dedicated venv holds the only git-annex that works on both.
