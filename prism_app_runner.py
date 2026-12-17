@@ -59,6 +59,7 @@ from gui.gui_utility_routes import (
     COHORT_LOG_BASE_DIR,
 )
 from gui.site_config import datalad_url_templates, pick_data_dir
+from gui_node import format_tunnel_recipe, gui_on_node
 from gui.gui_security import (
     host_is_allowed as _host_is_allowed,
     is_loopback_host as _is_loopback_host,
@@ -1811,6 +1812,15 @@ if __name__ == "__main__":
             f"🧹 SLURM login node detected: this GUI will shut itself down "
             f"after {cap_minutes} min idle (in-flight clones/pulls always win). "
             f"See CLAUDE.md.",
+            flush=True,
+        )
+
+    if gui_on_node():
+        print(
+            format_tunnel_recipe(
+                socket.gethostname(), port, GUI_AUTH_TOKEN,
+                os.environ.get("PRISM_LOGIN_HOST") or "<login-host>",
+            ),
             flush=True,
         )
 

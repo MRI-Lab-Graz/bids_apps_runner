@@ -14,6 +14,8 @@ from typing import Any, Callable
 
 from flask import jsonify, request
 
+from gui_node import LOCAL_REFUSAL, local_run_refused
+
 
 def _get_docker_macos_shared_dirs():
     """Return Docker Desktop's file-sharing directory list on macOS, or None if unknown.
@@ -275,6 +277,8 @@ def register_run_routes(
         project_id = data.get("project_id")
         pipeline_id = (data.get("pipeline_id") or "").strip()
         runner_args = normalize_runner_args(data.get("runner_args", []))
+        if local_run_refused(runner_args):
+            return jsonify({"error": LOCAL_REFUSAL}), 409
         max_usage_enabled = bool(data.get("max_usage_enabled", False))
         max_usage_percent = data.get("max_usage_percent", 100)
         if not config_path_raw:
@@ -595,6 +599,8 @@ def register_run_routes(
 
     @app.route("/run_pilot_estimator", methods=["POST"])
     def run_pilot_estimator():
+        if local_run_refused([]):
+            return jsonify({"error": LOCAL_REFUSAL}), 409
         req = request.get_json(silent=True) or {}
         config_path_raw = req.get("config_path")
         project_id = req.get("project_id")

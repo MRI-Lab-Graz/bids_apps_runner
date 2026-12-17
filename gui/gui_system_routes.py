@@ -7,6 +7,8 @@ from typing import Any, Callable
 
 from flask import jsonify, request
 
+from gui_node import gui_on_node
+
 
 def register_system_routes(
     app,
@@ -201,6 +203,7 @@ def register_system_routes(
                     "machine_override": doc.get("machines", {}).get(machine_id, {}),
                     "system": deps,
                     "path": str(global_settings_path),
+                    "gui_on_node": gui_on_node(),
                 }
             ),
             200,

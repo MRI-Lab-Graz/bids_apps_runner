@@ -36,6 +36,28 @@ def test_compute_node_cmd_is_identity_off_login_node(monkeypatch):
     assert login_node_hygiene.compute_node_cmd(cmd, time="00:10:00", mem="2G") == cmd
 
 
+def test_compute_node_cmd_on_gui_node_requests_new_allocation(monkeypatch):
+    monkeypatch.setattr(login_node_hygiene, "on_bare_slurm_login_node", lambda: False)
+    monkeypatch.setenv("PRISM_GUI_ON_NODE", "1")
+    monkeypatch.setenv("PRISM_COMPUTE_PARTITION", "hpc")
+    cmd = login_node_hygiene.compute_node_cmd(
+        ["datalad", "drop", "."], time="00:30:00", mem="4G", cpus=2
+    )
+    assert cmd[:8] == [
+        "env", "-u", "SLURM_JOB_ID", "-u", "SLURM_JOBID", "srun", "--quiet",
+        "--time=00:30:00",
+    ]
+    assert "--partition=hpc" in cmd
+    assert cmd[-3:] == ["datalad", "drop", "."]
+
+
+def test_compute_node_cmd_unchanged_off_login_without_marker(monkeypatch):
+    monkeypatch.setattr(login_node_hygiene, "on_bare_slurm_login_node", lambda: False)
+    monkeypatch.delenv("PRISM_GUI_ON_NODE", raising=False)
+    cmd = ["git", "ls-files"]
+    assert login_node_hygiene.compute_node_cmd(cmd, time="00:10:00", mem="2G") == cmd
+
+
 def test_compute_node_cmd_prefixes_srun_on_login_node(monkeypatch):
     monkeypatch.setattr(login_node_hygiene, "on_bare_slurm_login_node", lambda: True)
     monkeypatch.delenv("PRISM_COMPUTE_PARTITION", raising=False)
