@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const st = (state, extra = {}) => ({ state, subject: 'sub-01', detail: '', waived: false, ...extra });
 const CANDS = { subjects: [{ id: 'sub-01', sessions: 2 }, { id: 'sub-02', sessions: 1 }], single_session: ['sub-02'], existing_pilot: null };
 
-function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted } = {}) {
+function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted, isBusy, getParams } = {}) {
     const calls = [];
     const fetchJson = vi.fn(async (url, init) => {
         calls.push({ url, init });
@@ -33,8 +33,8 @@ function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted } 
     const onState = vi.fn();
     const panel = initPilotPanel({
         containerId: 'pilotGatePanel',
-        getParams: () => ({ project_id: 'p', pipeline_id: 'a' }),
-        fetchJson, onState, onJobStarted,
+        getParams: getParams || (() => ({ project_id: 'p', pipeline_id: 'a' })),
+        fetchJson, onState, onJobStarted, isBusy,
     });
     return { panel, fetchJson, calls, onState };
 }
@@ -136,7 +136,7 @@ describe('Run pilot', () => {
         await panel.runPilot();
         const c = calls.find((x) => x.url === '/cohort/run');
         expect(JSON.parse(c.init.body)).toEqual({ command: 'submit', pilot: true, pilot_subject: 'sub-02', project_id: 'p', pipeline_id: 'a' });
-        expect(onJobStarted).toHaveBeenCalledWith(expect.objectContaining({ job_id: 'j1' }));
+        expect(onJobStarted).toHaveBeenCalledWith(expect.objectContaining({ job_id: 'j1' }), 'submit');
     });
 
     it('asks to confirm overwrite and sends nothing if declined', async () => {
@@ -232,5 +232,136 @@ describe('polling and stepBar', () => {
         await p;
         expect($('cohortSubmitBtn').disabled).toBe(true);
         expect($('pilotStateLine').textContent).not.toContain('done');
+    });
+});
+
+describe('project switch', () => {
+    function twoProj(statesByProj) {
+        let proj = 'A';
+        const urls = [];
+        const fetchJson = vi.fn(async (url) => {
+            urls.push(url);
+            const pr = new URLSearchParams(url.split('?')[1]).get('project_id');
+            if (url.startsWith('/cohort/pilot_state')) return statesByProj[pr];
+            return { subjects: [{ id: 'sub-' + pr, sessions: 2 }], single_session: [], existing_pilot: 'sub-' + pr };
+        });
+        const panel = initPilotPanel({ containerId: 'pilotGatePanel', getParams: () => ({ project_id: proj, pipeline_id: 'a' }), fetchJson });
+        return { panel, urls, setProj: (p) => { proj = p; }, fetchJson };
+    }
+
+    it('disables Submit immediately on a switch and refetches for the new project', async () => {
+        const t = twoProj({ A: st('done'), B: st('not_run', { detail: 'Run it' }) });
+        await t.panel.refresh();
+        await t.panel.loadCandidates();
+        expect($('cohortSubmitBtn').disabled).toBe(false);
+        expect($('pilotSubject').value).toBe('sub-A');
+        t.setProj('B');
+        t.panel.paramsChanged();
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+        expect($('pilotSubject').value).toBe('');
+        await flush();
+        expect(t.urls.some((u) => u.startsWith('/cohort/pilot_state') && u.includes('project_id=B'))).toBe(true);
+        expect($('pilotSubject').value).toBe('sub-B');
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+    });
+
+    it('updateSubmitGate itself notices a changed project', async () => {
+        const t = twoProj({ A: st('done'), B: st('not_run') });
+        await t.panel.refresh();
+        t.setProj('B');
+        t.panel.updateSubmitGate();
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+    });
+
+    it('ignores a response for A that lands after the switch', async () => {
+        let release;
+        const gate = new Promise((r) => { release = r; });
+        let proj = 'A';
+        const fetchJson = vi.fn(async (url) => {
+            if (url.startsWith('/cohort/pilot_state') && url.includes('project_id=A')) { await gate; return st('done'); }
+            if (url.startsWith('/cohort/pilot_state')) return st('not_run');
+            return CANDS;
+        });
+        const panel = initPilotPanel({ containerId: 'pilotGatePanel', getParams: () => ({ project_id: proj, pipeline_id: 'a' }), fetchJson });
+        const p = panel.refresh();
+        proj = 'B';
+        panel.paramsChanged();
+        release();
+        await p;
+        await flush();
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+        expect($('pilotStateLine').textContent).toContain('not_run');
+    });
+});
+
+describe('Pilot status', () => {
+    it('is hidden when not_run, visible otherwise, and posts a pilot status run', async () => {
+        const onJobStarted = vi.fn();
+        const { panel, calls } = make({ state: st('running'), onJobStarted, post: { '/cohort/run': { job_id: 's1' } } });
+        await panel.refresh();
+        expect($('pilotStatusBtn').hidden).toBe(false);
+        panel.renderState(st('not_run'));
+        expect($('pilotStatusBtn').hidden).toBe(true);
+        panel.renderState(st('running'));
+        await panel.pilotStatus();
+        const c = calls.find((x) => x.url === '/cohort/run');
+        expect(JSON.parse(c.init.body)).toEqual({ command: 'status', pilot: true, project_id: 'p', pipeline_id: 'a' });
+        expect(onJobStarted).toHaveBeenCalledWith(expect.objectContaining({ job_id: 's1' }), 'status');
+    });
+});
+
+describe('Run pilot disabling', () => {
+    it('is disabled while running and not re-enabled by a finished request', async () => {
+        const { panel } = make({ state: st('running'), post: { '/cohort/run': { job_id: 'j' } } });
+        await panel.loadCandidates();
+        await panel.refresh();
+        expect($('pilotRunBtn').disabled).toBe(true);
+        $('pilotSubject').value = 'sub-01';
+        await panel.runPilot();
+        expect($('pilotRunBtn').disabled).toBe(true);
+    });
+
+    it('is disabled while a cohort job is tracked and runPilot sends nothing', async () => {
+        let busy = true;
+        const { panel, calls } = make({ isBusy: () => busy });
+        await panel.loadCandidates();
+        await panel.refresh();
+        expect($('pilotRunBtn').disabled).toBe(true);
+        await panel.runPilot();
+        expect(calls.find((x) => x.url === '/cohort/run')).toBeUndefined();
+        busy = false;
+        panel.updateSubmitGate();
+        expect($('pilotRunBtn').disabled).toBe(false);
+    });
+});
+
+describe('ordering and captured params', () => {
+    it('an older refresh landing later does not overwrite a newer one', async () => {
+        const rel = [];
+        const fetchJson = vi.fn((url) => {
+            if (!url.startsWith('/cohort/pilot_state')) return Promise.resolve(CANDS);
+            return new Promise((r) => rel.push(r));
+        });
+        const panel = initPilotPanel({ containerId: 'pilotGatePanel', getParams: () => ({ project_id: 'p', pipeline_id: 'a' }), fetchJson });
+        const p1 = panel.refresh();
+        const p2 = panel.refresh();
+        rel[1](st('done'));
+        rel[0](st('not_run'));
+        await Promise.all([p1, p2]);
+        expect($('pilotStateLine').textContent).toContain('done');
+    });
+
+    it('waive uses params captured before confirm and ignores the response after a switch', async () => {
+        let proj = 'A';
+        const bodies = [];
+        const fetchJson = vi.fn(async (url, init) => {
+            if (init) bodies.push(JSON.parse(init.body));
+            return st('waived');
+        });
+        const panel = initPilotPanel({ containerId: 'pilotGatePanel', getParams: () => ({ project_id: proj, pipeline_id: 'a' }), fetchJson });
+        window.confirm = vi.fn(() => { proj = 'B'; return true; });
+        await panel.waive();
+        expect(bodies[0].project_id).toBe('A');
+        expect($('cohortSubmitBtn').disabled).toBe(true);
     });
 });

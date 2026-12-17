@@ -4833,7 +4833,8 @@
                         }
                         return d;
                     },
-                    onJobStarted: (d) => { if (d && d.job_id && typeof cohortTrackJob === 'function') cohortTrackJob(d.job_id, 'submit'); },
+                    isBusy: () => typeof cohortJobActive === 'function' && cohortJobActive(),
+                    onJobStarted: (d, cmd) => { if (d && d.job_id && typeof cohortTrackJob === 'function') cohortTrackJob(d.job_id, cmd || 'submit'); },
                 });
                 window.pilotPanel.refresh();
                 window.pilotPanel.loadCandidates();

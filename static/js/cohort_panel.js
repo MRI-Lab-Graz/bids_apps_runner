@@ -339,6 +339,8 @@ async function runCohort(command) {
     cohortTrackJob(data.job_id, command);
 }
 
+function cohortJobActive() { return _cohortPollTimer !== null; }
+
 // Start polling a job started by runCohort or by the pilot gate panel.
 function cohortTrackJob(jobId, command) {
     _cohortJobId = jobId;
@@ -347,6 +349,7 @@ function cohortTrackJob(jobId, command) {
     _cohortSetBusy(true, command);
     logHPC(`Job started: ${_cohortJobId}`);
     _cohortPollTimer = setInterval(() => _cohortPoll(command), 1500);
+    if (window.pilotPanel) window.pilotPanel.updateSubmitGate();
 }
 
 async function _cohortPoll(command) {
