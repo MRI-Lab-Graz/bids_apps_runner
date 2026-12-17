@@ -96,6 +96,7 @@ def test_cohort_readiness_passes_and_surfaces_execution_adapter(client, disposab
             "output_folder": str(tmp_path / "derivatives"),
             "container": str(container),
             "container_engine": "apptainer",
+            "pipeline_app_name": "derivatives",
         },
         {
             "analysis_level": "participant",
@@ -129,6 +130,7 @@ def test_cohort_readiness_passes_and_surfaces_freesurfer_bids_adapter(client, di
             "output_folder": str(tmp_path / "derivatives"),
             "container": str(container),
             "container_engine": "apptainer",
+            "pipeline_app_name": "derivatives",
         },
         {
             "analysis_level": "participant",

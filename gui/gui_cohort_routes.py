@@ -352,19 +352,25 @@ def register_cohort_routes(
                 ),
             )
 
-            # derive_cohort_config falls back to the placeholder "bids_app"
-            # when pipeline_app_name is unset, so only check a real value.
-            # Output folder name = basename of output_folder, as in
-            # derive_cohort_config's output_dir_name (trailing "/" ignored).
-            app_name = cohort_cfg["bids_app"]["app_name"] if common.get("pipeline_app_name") else ""
-            out_name = os.path.basename(str(output_folder).rstrip("/"))
+            # Compare what the scripts compare: the effective app_name vs
+            # output_dir_name from derive_cohort_config. A trailing "/" gives
+            # basename "" so output_dir_name falls back to app_name (the
+            # scripts are then consistent and the check passes).
+            bids_app_cfg = cohort_cfg.get("bids_app", {})
+            app_name = bids_app_cfg.get("app_name")
+            out_name = bids_app_cfg.get("output_dir_name")
             if app_name and out_name:
                 same = app_name == out_name
+                detail = "OK."
+                if not same:
+                    detail = f"app_name '{app_name}' != output folder '{out_name}'"
+                    if not common.get("pipeline_app_name"):
+                        detail += ". pipeline_app_name is not set, so app_name defaults to 'bids_app'"
                 add(
                     "app_name_matches_output",
                     "App name matches output folder name",
                     same,
-                    detail="OK." if same else f"app_name '{app_name}' != output folder '{out_name}'",
+                    detail=detail,
                 )
 
             import app_profiles  # lazy -- scripts/ is on sys.path at runtime

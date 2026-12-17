@@ -40,11 +40,27 @@ def test_differing_names_fail_and_name_both(client, disposable_project, tmp_path
     assert "freesurfer_bids" in c["detail"] and "freesurfer" in c["detail"]
 
 
-def test_trailing_slash_ignored(client, disposable_project, tmp_path):
+def test_trailing_slash_matching_name_ok(client, disposable_project, tmp_path):
     by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer") + "/", "freesurfer")
     assert by_id["app_name_matches_output"]["ok"] is True
 
 
-def test_missing_app_name_not_emitted(client, disposable_project, tmp_path):
+def test_trailing_slash_nonmatching_name_still_fails(client, disposable_project, tmp_path):
+    # derive_cohort_config rstrips "/" before basename, so the slash is
+    # irrelevant and the mismatch is real (the "or app_name" fallback only
+    # applies to an empty/root path).
+    by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer") + "/", "freesurfer_bids")
+    assert by_id["app_name_matches_output"]["ok"] is False
+
+
+def test_unset_pipeline_app_name_is_a_mismatch(client, disposable_project, tmp_path):
     by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer"), None)
+    c = by_id["app_name_matches_output"]
+    assert c["ok"] is False
+    assert "bids_app" in c["detail"] and "freesurfer" in c["detail"]
+    assert "pipeline_app_name is not set, so app_name defaults to 'bids_app'" in c["detail"]
+
+
+def test_missing_output_folder_not_emitted(client, disposable_project, tmp_path):
+    by_id = _readiness(client, disposable_project, tmp_path, "", "freesurfer")
     assert "app_name_matches_output" not in by_id
