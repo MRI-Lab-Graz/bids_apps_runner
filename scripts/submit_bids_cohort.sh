@@ -206,6 +206,10 @@ resolve_config() {
     UPDATE_INPUT="$(jq -r '.datalad.update_input // false' "$CONFIG")"
     # Branch the main input clone must follow (derivative inputs: "derivatives").
     INPUT_BRANCH="$(jq -r '.datalad.input_branch // ""' "$CONFIG")"
+    # Optional bin dir on the DataLad server put first on PATH for the remote
+    # `datalad` calls in setup (a user-owned venv; the server's system datalad
+    # can be too old for its git). Empty = use the server's own.
+    REMOTE_BIN="$(jq -r '.datalad.remote_bin // ""' "$CONFIG")"
     # Support both new generic key and legacy openneuro_url_template
     INPUT_URL_TPL="$(cfg '.datalad.input_url_template // .datalad.openneuro_url_template // ""')"
 
@@ -699,10 +703,16 @@ cmd_setup() {
         esac
         local ssh_host="${server_path%%/*}"
         local remote_path="/${server_path#*/}"
+        local remote_path_prefix=""
+        [[ -n "$REMOTE_BIN" ]] && remote_path_prefix="export PATH='${REMOTE_BIN}':\$PATH; "
+        # Fatal: an existing dataset makes this succeed (test -d), so a failure
+        # is real -- and carrying on would run the steps below against a
+        # directory that is not a repo, i.e. against the shared STUDY repo
+        # (2026-12-17: config written to it, branch left on `derivatives`).
         run ssh "$ssh_host" \
-            "mkdir -p '${remote_path}' && \
+            "${remote_path_prefix}mkdir -p '${remote_path}' && \
              (test -d '${remote_path}/.datalad' || datalad create '${remote_path}')" \
-            || warn "[$DS] Could not create output repo on server (may already exist)"
+            || { warn "[$DS] Could not create output dataset on server – skipping"; failed=$((failed + 1)); continue; }
 
         # 2a. Tell the server-side repo to update its checked-out working
         # tree on push instead of rejecting it. Without this, a push is
@@ -743,16 +753,22 @@ cmd_setup() {
             reg_host="${input_url%%:*}"
             reg_path="${input_url#*:}"
         fi
-        run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" <<'REMOTE_SCRIPT' \
+        run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN" <<'REMOTE_SCRIPT' \
             || warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on input dataset (may already be registered)"
 set -e
 cd "$1"
 app_name="$2"
+[[ -z "${3:-}" ]] || export PATH="$3:$PATH"
 default_branch=$(git symbolic-ref --short HEAD)
+# Whatever fails below, leave the shared study repo on the branch it was on.
+trap 'git checkout "$default_branch" >/dev/null 2>&1 || true' EXIT
 git checkout derivatives 2>/dev/null || git checkout -b derivatives
 if ! grep -q "derivatives/${app_name}" .gitmodules 2>/dev/null; then
     git submodule add "./derivatives/${app_name}" "derivatives/${app_name}"
-    datalad save -m "Register ${app_name} derivatives subdataset"
+    # Only these two paths: datalad >= 1.8's bare `save` also stages every
+    # subject subdataset's newer state and then fails, which on 2026-12-17 left
+    # the shared study repo on `derivatives` with 37 staged paths.
+    git commit -q -m "Register ${app_name} derivatives subdataset" -- .gitmodules "derivatives/${app_name}"
 fi
 git checkout "$default_branch"
 REMOTE_SCRIPT

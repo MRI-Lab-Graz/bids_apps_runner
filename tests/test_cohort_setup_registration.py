@@ -20,3 +20,28 @@ def test_registration_parent_comes_from_output_url_not_input_url():
 def test_input_url_is_only_the_fallback_for_non_derivatives_output_paths():
     assert '"$remote_path" == */derivatives/*' in SETUP
     assert 'reg_path="${input_url#*:}"' in SETUP
+
+
+# The lab server's system datalad (2022) crashes against its patched git
+# (2026-12-17: "git --git-dir= config ... empty string is not a valid path"),
+# so setup could not create the output dataset. datalad.remote_bin points both
+# remote calls at a user-owned venv instead of touching the shared server.
+def test_remote_bin_is_read_from_config_and_defaults_to_empty():
+    assert "REMOTE_BIN=\"$(jq -r '.datalad.remote_bin // \"\"' \"$CONFIG\")\"" in SRC
+
+
+def test_remote_bin_prefixes_the_remote_create_and_the_registration_script():
+    assert "export PATH='${REMOTE_BIN}':" in SETUP
+    assert '"${remote_path_prefix}mkdir -p' in SETUP
+    assert 'bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN"' in SETUP
+    assert 'export PATH="$3:$PATH"' in SETUP
+
+
+def test_registration_commits_only_gitmodules_and_the_new_subdataset():
+    assert '-- .gitmodules "derivatives/${app_name}"' in SETUP
+    assert "datalad save" not in SETUP.split("REMOTE_SCRIPT'")[1]
+
+
+def test_registration_restores_the_default_branch_even_when_it_fails():
+    # a failed `git submodule add` used to leave the shared study repo on `derivatives`
+    assert "trap 'git checkout \"$default_branch\"" in SETUP
