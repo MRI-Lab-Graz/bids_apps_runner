@@ -341,7 +341,6 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     updateLoadedProjectSummary();
     scheduleRunnerPreflightRefresh();
     scheduleCheckPreflightRefresh();
-    scheduleBuildPreflightRefresh();
 
     if (markDirty) {
         setProjectDirty(true);
@@ -596,7 +595,6 @@ function applyMachineSettingsToRunnerForm(options = {}) {
 
     toggleEngineFields();
     scheduleRunnerPreflightRefresh();
-    scheduleBuildPreflightRefresh();
 
     if (!silent) {
         showStatus(`Applied machine defaults (engine: ${resolvedEngine}).`);
@@ -1269,7 +1267,6 @@ async function applyProjectData(project, projectIdOverride) {
         document.getElementById('validation_quiet').checked = !!validation.quiet;
         document.getElementById('validation_missing_only').checked = !!validation.list_missing;
         scheduleCheckPreflightRefresh();
-        scheduleBuildPreflightRefresh();
 
         // Load container path based on engine
         const engine = common.container_engine || 'apptainer';
@@ -1438,7 +1435,6 @@ async function deleteProject(projectId, projectName = '') {
                     '[Load a project to view project-specific logs.]\n',
                 );
                 scheduleCheckPreflightRefresh();
-                scheduleBuildPreflightRefresh();
             }
         } else {
             showStatus(data.error, true);

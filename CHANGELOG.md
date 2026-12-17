@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fixed startup error "Can't find variable: scheduleBuildPreflightRefresh" (dead calls from the removed Build tab).
 - Pilot gate (server side): `/cohort/pilot_state|pilot_candidates|pilot_verify|pilot_waive`, `--pilot-subject`, a blocking `pilot_done` step 5 check, and `/cohort/run` submit refused (409) until the pilot is done or waived.
 - Step 2 now requires clicking Apply before it turns green.
 - Run App: step bar with green/red/grey step badges and jump-to-field; `/run_readiness/fs` filesystem readiness endpoint; cohort check that app_name equals the output folder name; Step N headers.
