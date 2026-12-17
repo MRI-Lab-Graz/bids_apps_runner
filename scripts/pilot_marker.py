@@ -3,12 +3,14 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from job_record import records_root
 
 # Cache/timestamp keys that change without the user changing settings.
 VOLATILE_KEYS = frozenset({"option_help_cache"})
+_ID = re.compile(r"[\w.-]+")
 _SECTIONS = ("common", "app", "hpc")
 
 
@@ -27,6 +29,9 @@ def settings_hash(runtime_cfg: dict) -> str:
 
 
 def marker_path(project_id: str, pipeline_id: str, root: Path | None = None) -> Path:
+    for i in (project_id, pipeline_id):
+        if not _ID.fullmatch(i or "") or i == "." or ".." in i:
+            raise ValueError(f"invalid id: {i!r}")
     root = root or records_root().parent / "pilot_markers"
     return Path(root) / project_id / f"{pipeline_id}.json"
 
@@ -34,7 +39,7 @@ def marker_path(project_id: str, pipeline_id: str, root: Path | None = None) -> 
 def read_marker(project_id, pipeline_id, root=None) -> dict | None:
     try:
         return json.loads(marker_path(project_id, pipeline_id, root).read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # ValueError covers bad ids and bad JSON
         return None
 
 

@@ -58,8 +58,25 @@ def test_corrupt_marker_is_none(tmp_path):
 
 def test_default_root_not_under_home(monkeypatch, tmp_path):
     monkeypatch.setenv("PRISM_JOB_RECORDS", str(tmp_path / "job_records"))
-    assert pm.marker_path("p", "a").parent.parent == tmp_path / "pilot_markers" or \
-        tmp_path / "pilot_markers" in pm.marker_path("p", "a").parents
+    assert pm.marker_path("p", "a") == tmp_path / "pilot_markers" / "p" / "a.json"
+
+
+import pytest
+
+
+@pytest.mark.parametrize("bad", ["../x", "/abs", "a/b", "", ".", "..", "a..b"])
+def test_bad_ids_rejected(tmp_path, bad):
+    for args in ((bad, "a"), ("p", bad)):
+        with pytest.raises(ValueError):
+            pm.marker_path(*args, root=tmp_path)
+        with pytest.raises(ValueError):
+            pm.write_marker(*args, {"s": 1}, root=tmp_path)
+        assert pm.read_marker(*args, root=tmp_path) is None
+    assert not list(tmp_path.rglob("*"))
+
+
+def test_normal_ids_accepted(tmp_path):
+    assert pm.marker_path("mriqc___bw01", "default", tmp_path).name == "default.json"
 
 
 def test_candidates(tmp_path):
