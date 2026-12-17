@@ -1869,6 +1869,7 @@
          Failures list below and the cohort storage panel's completeness
          detail. Fully self-contained (string in, string out). -->
     <script src="{{ url_for('static', filename='js/missing_items.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/gui_node_mode.js') }}"></script>
     <script>
         let currentTargetId = '';
         let browserCurrentPath = '/data/local/software';
@@ -2348,6 +2349,7 @@
 
                 populateMachineSettingsForm(data);
                 applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
+                applyGuiNodeMode(data.gui_on_node);
                 return true;
             } catch (e) {
                 updateMachineSettingsStatus(`Failed to load machine settings: ${e.message}`, true);
