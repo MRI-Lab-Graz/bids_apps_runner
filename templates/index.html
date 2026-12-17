@@ -3240,6 +3240,8 @@
                     if (_noOptsNotice) _noOptsNotice.remove();
                     if (shouldRun) executeNow();
                     else document.getElementById('runApp').style.display = 'inline-block';
+                    if (window.stepApply) stepApply.markApplied();   // any successful save counts as applying
+                    if (window.stepBar) stepBar.refreshClient();
                     return true;
                 } else {
                     showStatus(resData.error, true);

@@ -63,4 +63,10 @@ describe('Run App step markup', () => {
         expect(html.indexOf('id="step2ApplyBtn"')).toBeGreaterThan(html.indexOf('id="sharedRunSection"'));
         expect(html.indexOf('js/step_apply.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
     });
+
+    it('handleSaveAndRun success path snapshots step 2 (any successful save is an apply)', () => {
+        const fn = html.slice(html.indexOf('async function handleSaveAndRun'));
+        const body = fn.slice(0, fn.indexOf('function syncRunnerSubjectFilter'));
+        expect(body).toMatch(/stepApply\.markApplied\(\)[\s\S]*return true;/);
+    });
 });

@@ -55,3 +55,5 @@ step 2 fields (reuse the step bar's existing client-refresh listener).
 JS: snapshot equals current → applied; edit field → pending; apply success →
 applied; save failure → stays pending; project load starts applied; step 2
 never green while pending. Python: none (no backend change).
+
+Deviation: no amber state exists; pending is a blocking red `step2_applied` client check with a failNote. Any successful save (not only the Apply button) counts as applying.

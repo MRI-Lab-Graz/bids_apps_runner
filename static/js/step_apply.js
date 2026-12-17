@@ -1,7 +1,7 @@
 /* Step 2 "Apply" confirmation: tracks whether container/tool choices were approved. */
 (function () {
     'use strict';
-    const IDS = ['container_folder', 'container_engine', 'container_app_select', 'container_select', 'fs_license_file'];
+    const IDS = ['container_folder', 'container_engine', 'container_app_select', 'container_select', 'container_docker_repo', 'container_docker_tag', 'fs_license_file'];
     let snapshot = null;
 
     function readValues() {
@@ -12,6 +12,8 @@
         });
         return out;
     }
+
+    function clear() { snapshot = null; sync(); }
 
     function markApplied() { snapshot = JSON.stringify(readValues()); }
 
@@ -69,6 +71,6 @@
         }));
     }
 
-    const api = { markAppliedUnlessStale, readValues, markApplied, isPending, withApplyCheck, apply, sync, __reset() { snapshot = null; } };
+    const api = { clear, markAppliedUnlessStale, readValues, markApplied, isPending, withApplyCheck, apply, sync, __reset() { snapshot = null; } };
     window.stepApply = api;
 })();

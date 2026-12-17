@@ -3,7 +3,10 @@ import { loadScript } from './helpers/loadScript.js';
 
 loadScript('step_apply.js');
 
+const TRACKED = ['container_folder', 'container_engine', 'container_app_select', 'container_select', 'container_docker_repo', 'container_docker_tag', 'fs_license_file'];
 const FIXTURE = `
+<input id="container_docker_repo" value="r">
+<input id="container_docker_tag" value="t">
 <input id="container_folder" value="/c">
 <input id="container_engine" value="apptainer">
 <input id="container_app_select" value="fmriprep">
@@ -115,11 +118,29 @@ describe('stepApply restore + delegated listeners', () => {
     });
     it('input on each step 2 field refreshes the bar; other ids do not', () => {
         window.stepBar = { refreshClient: vi.fn() };
-        for (const id of ['container_folder', 'container_engine', 'container_app_select', 'container_select', 'fs_license_file']) {
+        for (const id of TRACKED) {
             document.getElementById(id).dispatchEvent(new Event('input', { bubbles: true }));
         }
-        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(5);
+        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(7);
         document.getElementById('step2ApplyBtn').dispatchEvent(new Event('input', { bubbles: true }));
-        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(5);
+        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(7);
+    });
+});
+
+describe('stepApply.clear and docker ids', () => {
+    beforeEach(() => { document.body.innerHTML = FIXTURE; window.stepApply.__reset(); });
+    it('clear makes it not pending and disables the button', () => {
+        window.stepApply.markApplied();
+        document.getElementById('container_select').value = 'b';
+        window.stepApply.sync();
+        expect(document.getElementById('step2ApplyBtn').disabled).toBe(false);
+        window.stepApply.clear();
+        expect(window.stepApply.isPending()).toBe(false);
+        expect(document.getElementById('step2ApplyBtn').disabled).toBe(true);
+    });
+    it('docker repo/tag edits are tracked', () => {
+        window.stepApply.markApplied();
+        document.getElementById('container_docker_tag').value = 'new';
+        expect(window.stepApply.isPending()).toBe(true);
     });
 });
