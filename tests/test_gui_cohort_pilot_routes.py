@@ -374,3 +374,127 @@ def test_completeness_checker_sees_real_output(tmp_path, monkeypatch):
     assert res["supported"] and res["error"] is None
     assert any("sub-01" in m for m in res["missing_items"])
     assert not any("Pipeline directory not found" in m for m in res["missing_items"])
+
+
+# ---- round 3 ----
+MRIQC_WARN = "[WARNING] MRIQC group reports missing (group_T1w.html, group_bold.html, etc.)"
+
+
+def _verify_with(client, proj, monkeypatch, missing):
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    _completeness(monkeypatch, missing=missing)
+    return _verify(client, proj)
+
+
+def test_verify_ignores_subjectless_warning(client, proj, monkeypatch):
+    r = _verify_with(client, proj, monkeypatch, [MRIQC_WARN])
+    assert r.status_code == 200 and r.get_json()["state"] == "done"
+
+
+@pytest.mark.parametrize("item", [
+    "[WARNING] Pipeline directory not found: /x/y",
+    "[ERROR] Pipeline directory not found: /x/y",
+    "[ERROR] something subject-less",
+    "something unprefixed"])
+def test_verify_still_fails_closed(client, proj, monkeypatch, item):
+    assert _verify_with(client, proj, monkeypatch, [MRIQC_WARN, item]).status_code == 502
+
+
+def test_verify_subject_item_records_failure(client, proj, monkeypatch):
+    r = _verify_with(client, proj, monkeypatch,
+                     [MRIQC_WARN, "[ERROR] MRIQC HTML report missing for subject: sub-01"])
+    assert r.status_code == 200 and r.get_json()["state"] == "failed"
+    assert pm.read_marker(proj["id"], "default")["verified"]["ok"] is False
+
+
+def _mriqc_tree(tmp_path, complete=True):
+    bids = tmp_path / "bids"
+    (bids / "sub-01" / "anat").mkdir(parents=True)
+    (bids / "sub-01" / "anat" / "sub-01_T1w.nii.gz").write_text("x")
+    out = tmp_path / "derivatives" / "mriqc"
+    (out / "logs").mkdir(parents=True)
+    if complete:
+        (out / "sub-01_T1w.html").write_text("<html/>")
+        (out / "sub-01" / "anat").mkdir(parents=True)
+        (out / "sub-01" / "anat" / "sub-01_T1w.json").write_text("{}")
+    return {"paths": {"input_dir": str(bids), "output_dir": str(out)},
+            "bids_app": {"app_name": "mriqc"}}
+
+
+def test_real_mriqc_checker_pilot_verify_would_pass(client, proj, tmp_path, monkeypatch):
+    from pathlib import Path
+    monkeypatch.setattr(cohort.login_node_hygiene, "compute_node_cmd", lambda c, **k: c)
+    cfg = _mriqc_tree(tmp_path)
+    real = cohort._pipeline_completeness_status(cfg, Path(prism_app_runner.__file__).parent)
+    assert any("group reports" in m for m in real["missing_items"])  # the warning exists
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    monkeypatch.setattr(cohort, "_pipeline_completeness_status", lambda c, b: real)
+    r = _verify(client, proj)
+    assert r.status_code == 200 and r.get_json()["state"] == "done"
+
+
+# ---- output-folder name guard ----
+@pytest.fixture
+def no_subprocess(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cohort.subprocess, "run", lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("ran")))
+    return calls
+
+
+def _cfg(out, app):
+    return {"paths": {"input_dir": "/b", "output_dir": out}, "bids_app": {"app_name": app}}
+
+
+@pytest.mark.parametrize("out,app", [
+    ("/cl/141_qsiprep", "qsiprep"),
+    ("/cl/derivatives/qsiprep", "fmriprep"),
+    ("/cl/fmriprep/v1", "fmriprep@v2"),
+    ("/cl/other/v1", "fmriprep@v1"),
+])
+def test_guard_mismatch_no_subprocess(out, app, no_subprocess):
+    from pathlib import Path
+    res = cohort._pipeline_completeness_status(_cfg(out, app), Path("."))
+    assert res["ok"] is False and res["supported"] is True and res["missing_items"] == []
+    assert res["stats"] is None
+    name = Path(out).name
+    assert res["error"] == (f"Output folder name '{name}' does not match app '{app}'; "
+                            f"the output check needs <derivatives>/{app}.")
+    assert not no_subprocess
+
+
+def test_guard_decoy_sibling_not_inspected(tmp_path, monkeypatch):
+    from pathlib import Path
+    (tmp_path / "qsiprep" / "sub-01").mkdir(parents=True)  # decoy
+    (tmp_path / "141_qsiprep").mkdir()
+    ran = []
+    monkeypatch.setattr(cohort.subprocess, "run", lambda *a, **k: ran.append(a))
+    res = cohort._pipeline_completeness_status(_cfg(str(tmp_path / "141_qsiprep"), "qsiprep"), Path("."))
+    assert res["error"] and not ran
+
+
+def test_guard_allows_matching_cases(monkeypatch):
+    from pathlib import Path
+    ran = []
+
+    class P:
+        stdout = "{}"
+        stderr = ""
+    monkeypatch.setattr(cohort.login_node_hygiene, "compute_node_cmd", lambda c, **k: c)
+    monkeypatch.setattr(cohort.subprocess, "run", lambda *a, **k: ran.append(a) or P())
+    for out, app in (("/x/FreeSurfer", "freesurfer"), ("/x/fmriprep/V1", "fmriprep@v1"),
+                     ("/x/anything", "qsirecon")):
+        n = len(ran)
+        res = cohort._pipeline_completeness_status(_cfg(out, app), Path("."))
+        assert len(ran) == n + 1 and res["error"] is None, (out, app)
+
+
+def test_verify_turns_guard_into_502(client, proj, monkeypatch):
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    monkeypatch.setattr(cohort, "_pipeline_completeness_status",
+                        lambda c, b: {"ok": False, "supported": True, "pipeline": "x",
+                                      "missing_items": [], "stats": None,
+                                      "error": "Output folder name 'a' does not match app 'b'; x"})
+    assert _verify(client, proj).status_code == 502

@@ -205,7 +205,7 @@ class TestCheckStorageSync:
         assert data["can_reclaim"] is False
 
     def test_reports_synced(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path)
+        output_dir = _make_synced_repo(tmp_path, name="qsiprep")
         _save_runnable_project(disposable_project, tmp_path, output_dir, pipeline_app_name="qsiprep")
         monkeypatch.setattr(
             gui_cohort_routes.subprocess,
@@ -226,7 +226,7 @@ class TestCheckStorageSync:
         FreeSurfer only run on ses-1/ses-2) should have that scope forwarded
         to check_app_output.py's --sessions flag, so the completeness gate
         doesn't flag out-of-scope sessions as missing."""
-        output_dir = _make_synced_repo(tmp_path)
+        output_dir = _make_synced_repo(tmp_path, name="freesurfer")
         bids_dir = tmp_path / "bids"
         bids_dir.mkdir(exist_ok=True)
         container = tmp_path / "container.sif"
@@ -283,7 +283,7 @@ class TestCheckStorageSync:
         assert data["completeness"] is None
 
     def test_reports_incomplete_pipeline_output(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path)
+        output_dir = _make_synced_repo(tmp_path, name="qsiprep")
         _save_runnable_project(disposable_project, tmp_path, output_dir, pipeline_app_name="qsiprep")
         missing = ["[ERROR] DWI directory missing for session with DWI data in other sessions:\n    Subject:  sub-01\n    Session:  ses-2"]
         monkeypatch.setattr(
@@ -300,7 +300,7 @@ class TestCheckStorageSync:
         assert data["can_reclaim"] is False
 
     def test_reports_unsupported_pipeline(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path)
+        output_dir = _make_synced_repo(tmp_path, name="custom_app")
         _save_runnable_project(disposable_project, tmp_path, output_dir, pipeline_app_name="custom_app")
         monkeypatch.setattr(
             gui_cohort_routes.subprocess,
@@ -330,7 +330,7 @@ class TestCleanupLocalStorage:
         assert data["ok"] is False
 
     def test_calls_datalad_drop_for_both_clones(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path, name="output")
+        output_dir = _make_synced_repo(tmp_path, name="bids_app")
         input_dir = _make_synced_repo(tmp_path, name="input")
         _save(
             disposable_project,
@@ -446,7 +446,7 @@ class TestCleanupLocalStorage:
         assert len(datalad_calls) == 2
 
     def test_refuses_unsupported_pipeline_without_force(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path)
+        output_dir = _make_synced_repo(tmp_path, name="custom_app")
         _save_runnable_project(disposable_project, tmp_path, output_dir, pipeline_app_name="custom_app")
         monkeypatch.setattr(
             gui_cohort_routes.subprocess,
@@ -464,7 +464,7 @@ class TestCleanupLocalStorage:
         assert data["completeness"]["supported"] is False
 
     def test_allows_unsupported_pipeline_with_force_unverified(self, client, disposable_project, tmp_path, monkeypatch):
-        output_dir = _make_synced_repo(tmp_path, name="output")
+        output_dir = _make_synced_repo(tmp_path, name="custom_app")
         input_dir = _make_synced_repo(tmp_path, name="input")
         _save(
             disposable_project,
@@ -518,3 +518,22 @@ class TestCleanupLocalStorage:
         data = resp.get_json()
         assert data["ok"] is False
         assert "not fully synced" in data["error"]
+
+
+def test_cleanup_name_mismatch_still_requires_force(client, disposable_project, tmp_path, monkeypatch):
+    """Folder-name guard result is supported=True/ok=False: cleanup must
+    still demand force_incomplete_output, and never run the checker."""
+    output_dir = _make_synced_repo(tmp_path, name="141_qsiprep")
+    _save_runnable_project(disposable_project, tmp_path, output_dir, pipeline_app_name="qsiprep")
+    real_run = subprocess.run
+    seen = []
+
+    def fake_run(cmd, **kwargs):
+        seen.append(cmd)
+        assert not (cmd and len(cmd) > 1 and "check_app_output.py" in str(cmd[1]))
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.setattr(gui_cohort_routes.subprocess, "run", fake_run)
+    resp = client.post("/cohort/cleanup_local_storage", json={"project_id": disposable_project})
+    assert resp.status_code == 409
+    assert "force_incomplete_output" in resp.get_json()["error"]

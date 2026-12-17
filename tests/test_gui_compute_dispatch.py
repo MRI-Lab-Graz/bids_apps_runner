@@ -154,7 +154,7 @@ def on_login_node(monkeypatch):
 def test_storage_sync_checker_runs_through_srun(
     client, disposable_project, tmp_path, monkeypatch, on_login_node
 ):
-    output = _make_synced_repo(tmp_path, name="derivatives")
+    output = _make_synced_repo(tmp_path, name="mriqc")
     _save_runnable_project(disposable_project, tmp_path, output, pipeline_app_name="mriqc")
     calls = []
 
@@ -178,7 +178,7 @@ def test_storage_sync_checker_runs_through_srun(
 def test_cleanup_datalad_drop_runs_through_srun(
     client, disposable_project, tmp_path, monkeypatch, on_login_node
 ):
-    output = _make_synced_repo(tmp_path, name="derivatives")
+    output = _make_synced_repo(tmp_path, name="mriqc")
     _save_runnable_project(disposable_project, tmp_path, output, pipeline_app_name="mriqc")
     calls = []
 

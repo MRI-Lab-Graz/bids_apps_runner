@@ -116,11 +116,25 @@ def _pipeline_completeness_status(cohort_cfg: dict[str, Any], base_dir: Path) ->
     expected_sessions = cohort_cfg["bids_app"].get("expected_sessions") or []
 
     script_path = base_dir / "scripts" / "check_app_output.py"
+    base_name, _, variant = app_name.partition("@")
+    out_path = Path(derivatives_dir)
+    if base_name.lower() == "qsirecon" and not variant:
+        name_ok = True  # output_dir is the derivatives dir itself
+    elif variant:
+        name_ok = (out_path.name.lower() == variant.lower()
+                   and out_path.parent.name.lower() == base_name.lower())
+    else:
+        name_ok = out_path.name.lower() == base_name.lower()
+    if not name_ok:
+        return {
+            "ok": False, "supported": True, "pipeline": app_name,
+            "missing_items": [], "stats": None,
+            "error": (f"Output folder name '{out_path.name}' does not match app "
+                      f"'{app_name}'; the output check needs <derivatives>/{app_name}."),
+        }
     # check_app_output.py resolves <derivatives_dir>/<app_name>[/<variant>];
     # cohort output_dir already IS that pipeline folder, so hand it the parent
     # (qsirecon without a variant is resolved as derivatives_dir itself).
-    base_name, _, variant = app_name.partition("@")
-    out_path = Path(derivatives_dir)
     if base_name.lower() == "qsirecon" and not variant:
         checker_deriv = out_path
     elif variant:
@@ -520,14 +534,15 @@ def register_cohort_routes(
         if res.get("error"):
             return jsonify({"error": res["error"]}), 502
         items = [str(m) for m in res.get("missing_items") or []]
-        # Fail closed: an item naming no subject (e.g. "Pipeline directory not
-        # found") means the checker did not actually inspect the output.
-        for m in items:
-            if "not found" in m.lower() and "sub-" not in m:
-                return jsonify({"error": m}), 502
-        if any("sub-" not in m for m in items):
-            return jsonify({"error": next(m for m in items if "sub-" not in m)}), 502
         pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])")
+        # Fail closed: a "not found" item that is not about the pilot subject
+        # (e.g. "Pipeline directory not found") or any subject-less item that
+        # is not a [WARNING] means the checker did not really inspect the output.
+        for m in items:
+            if "not found" in m.lower() and not pat.search(m):
+                return jsonify({"error": m}), 502
+            if "sub-" not in m and not m.startswith("[WARNING]"):
+                return jsonify({"error": m}), 502
         hits = [m for m in items if pat.search(m)]
         ok = not hits
         detail = "Output complete." if ok else f"{len(hits)} missing: {'; '.join(hits[:5])}"
