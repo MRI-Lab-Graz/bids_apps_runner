@@ -10,11 +10,19 @@ from test_cohort_storage_sync import (  # noqa: F401  (fixtures)
 )
 
 
-def _no_popen(monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("subprocess started")
+class _Spawned:
+    called = False
 
-    monkeypatch.setattr(subprocess, "Popen", boom)
+
+def _no_popen(monkeypatch):
+    """Stub Popen; tests assert `_Spawned.called` (an in-route raise could be swallowed)."""
+    _Spawned.called = False
+
+    def stub(*a, **k):
+        _Spawned.called = True
+        raise OSError("stubbed Popen")
+
+    monkeypatch.setattr(subprocess, "Popen", stub)
 
 
 def _post(client, project, tmp_path, **extra):
@@ -29,10 +37,12 @@ def test_run_app_refused_on_gui_node(client, disposable_project, tmp_path, monke
     resp = _post(client, disposable_project, tmp_path)
     assert resp.status_code == 409
     assert resp.get_json()["error"] == LOCAL_REFUSAL
+    assert not _Spawned.called
 
 
 def test_run_app_dry_run_not_refused_on_gui_node(client, disposable_project, tmp_path, monkeypatch):
     monkeypatch.setenv("PRISM_GUI_ON_NODE", "1")
+    _no_popen(monkeypatch)
     resp = _post(client, disposable_project, tmp_path, runner_args=["--dry-run"])
     assert resp.status_code != 409
 
@@ -43,10 +53,12 @@ def test_pilot_estimator_refused_on_gui_node(client, disposable_project, monkeyp
     resp = client.post("/run_pilot_estimator", json={"project_id": disposable_project})
     assert resp.status_code == 409
     assert resp.get_json()["error"] == LOCAL_REFUSAL
+    assert not _Spawned.called
 
 
 def test_run_app_unaffected_without_marker(client, disposable_project, tmp_path, monkeypatch):
     monkeypatch.delenv("PRISM_GUI_ON_NODE", raising=False)
+    _no_popen(monkeypatch)
     resp = _post(client, disposable_project, tmp_path, runner_args=["--dry-run"])
     assert resp.status_code != 409
 

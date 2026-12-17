@@ -69,12 +69,50 @@ def test_missing_srun_exits_2_with_message(tmp_path):
     assert "srun not found" in r.stderr
 
 
-def test_inside_allocation_does_not_nest_srun(tmp_path):
+def _alloc_setup(tmp_path):
+    """Tmp copy of the script next to a stub start_gui.sh that records env."""
     (tmp_path / "scripts").mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts" / "start_gui_on_node.sh")
-    shutil.copy(REPO / "start_gui.sh", tmp_path / "start_gui.sh")
-    r, argv = _run(tmp_path, {"SLURM_JOB_ID": "1"},
-                   script=tmp_path / "scripts" / "start_gui_on_node.sh")
+    rec = tmp_path / "rec.txt"
+    stub = tmp_path / "start_gui.sh"
+    stub.write_text(
+        f'#!/bin/bash\necho "$PRISM_GUI_ON_NODE|$PRISM_GUI_HOST|$PRISM_LOGIN_HOST" > "{rec}"\n')
+    stub.chmod(0o755)
+    return tmp_path / "scripts" / "start_gui_on_node.sh", rec
+
+
+def test_inside_allocation_does_not_nest_srun(tmp_path):
+    script, rec = _alloc_setup(tmp_path)
+    r, argv = _run(tmp_path, {"SLURM_JOB_ID": "1"}, script=script)
     assert argv is None  # fake srun never invoked
-    assert r.returncode == 1
-    assert "Virtual environment not found" in r.stdout
+
+
+def test_inside_allocation_exports_marker_host_and_login_host(tmp_path):
+    script, rec = _alloc_setup(tmp_path)
+    host = subprocess.run(["hostname"], capture_output=True, text=True).stdout.strip()
+    _run(tmp_path, {"SLURM_JOB_ID": "1"}, script=script)
+    assert rec.read_text().strip() == f"1|{host}|{host}"
+
+
+def test_inside_allocation_keeps_preset_login_host(tmp_path):
+    script, rec = _alloc_setup(tmp_path)
+    _run(tmp_path, {"SLURM_JOB_ID": "1", "PRISM_LOGIN_HOST": "login1"}, script=script)
+    assert rec.read_text().strip().endswith("|login1")
+
+
+def test_preset_login_host_in_srun_export(tmp_path):
+    r, argv = _run(tmp_path, {"PRISM_LOGIN_HOST": "login1"})
+    assert "--export=ALL,PRISM_GUI_ON_NODE=1,PRISM_LOGIN_HOST=login1" in argv
+
+
+def test_inside_allocation_without_srun_does_not_exit_2(tmp_path):
+    script, rec = _alloc_setup(tmp_path)
+    safe = tmp_path / "safebin"
+    safe.mkdir()
+    for tool in ("bash", "hostname", "dirname"):
+        (safe / tool).symlink_to(shutil.which(tool))
+    r = subprocess.run([str(safe / "bash"), str(script)],
+                       env={"PATH": str(safe), "SLURM_JOB_ID": "1"},
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert rec.exists()

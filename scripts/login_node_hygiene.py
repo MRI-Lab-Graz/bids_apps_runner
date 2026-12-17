@@ -405,7 +405,8 @@ def on_bare_slurm_login_node():
 
 
 def compute_node_cmd(cmd, *, time, mem, cpus=1):
-    """`cmd`, run via `srun` when this is a bare login node; unchanged otherwise.
+    """`cmd`, run via `srun` on a bare login node or in the GUI's own node
+    allocation (PRISM_GUI_ON_NODE; new allocation, not a step); unchanged otherwise.
 
     srun passes stdout/stderr/exit code straight through, so a caller's
     subprocess.run(capture_output=...) or log-file Popen keeps working as-is.
@@ -418,14 +419,22 @@ def compute_node_cmd(cmd, *, time, mem, cpus=1):
     3.12, so its `datalad` dies with "No module named 'datalad'"
     (2026-10-06). .datalad-slurm-venv's uv-managed python works on both.
     """
-    if not on_bare_slurm_login_node():
+    from gui_node import gui_on_node
+
+    on_gui_node = gui_on_node()
+    if not on_gui_node and not on_bare_slurm_login_node():
         return list(cmd)
     prefix = ["srun", "--quiet", f"--time={time}", f"--mem={mem}", f"--cpus-per-task={cpus}"]
     partition = (os.environ.get("PRISM_COMPUTE_PARTITION") or "").strip()
     if partition:
         prefix.append(f"--partition={partition}")
     venv_bin = str(Path(__file__).resolve().parents[1] / ".datalad-slurm-venv" / "bin")
-    return prefix + ["bash", "-c", 'PATH="$0:$PATH" exec "$@"', venv_bin] + list(cmd)
+    wrapped = prefix + ["bash", "-c", 'PATH="$0:$PATH" exec "$@"', venv_bin] + list(cmd)
+    if on_gui_node:
+        # SLURM_JOB_ID is set inside the GUI's small allocation; without
+        # unsetting it srun would make a step there, not a new allocation.
+        return ["env", "-u", "SLURM_JOB_ID", "-u", "SLURM_JOBID"] + wrapped
+    return wrapped
 
 
 # Statuses that mean a background job has stopped for good. Anything

@@ -94,3 +94,9 @@ VS Code Remote (the main case) and from a plain terminal.
   verify manually once; if not, the recipe falls back to `ssh -L` only.
 - Not yet verified: that the compute nodes are reachable from the login node
   on arbitrary high ports (firewall). Check with the first real launch.
+- `PRISM_GUI_HOST=$(hostname)` assumes the node name resolves to a routable
+  address; if /etc/hosts maps it to 127.0.1.1 the GUI binds loopback only and
+  the tunnel fails. Verify on the first real launch, together with: a cohort
+  setup/submit started from the node-hosted GUI must spawn its OWN srun
+  allocation (check `squeue`), since `env -u SLURM_JOB_ID -u SLURM_JOBID srun`
+  is unverified on the real scheduler.
