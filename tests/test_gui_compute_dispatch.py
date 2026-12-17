@@ -216,6 +216,9 @@ def test_cohort_run_dispatch(
     output = tmp_path / "derivatives"
     _save_runnable_project(disposable_project, tmp_path, output)
     started = []
+    import pilot_marker
+    monkeypatch.setattr(pilot_marker, "pilot_state",
+                        lambda *a, **k: {"state": "done", "subject": "sub-01", "detail": ""})
 
     class _NoThread:
         def __init__(self, target, args, daemon):

@@ -134,6 +134,7 @@ def test_timer_polled_endpoints_do_not_count_as_user_activity():
         "/cohort/readiness",
         "/run_readiness/fs",
         "/cohort/job_status",
+        "/cohort/pilot_state",
         "/fetch_container_status",
         "/templateflow_download_status",
         "/connect_remote_dataset_status",

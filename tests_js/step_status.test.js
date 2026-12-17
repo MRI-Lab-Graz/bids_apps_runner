@@ -11,6 +11,14 @@ const step = (res, n) => res.steps.find((s) => s.id === n);
 const src = (source, checks, okFlag = true) => ({ source, ok: okFlag, checks });
 
 describe('mergeChecks', () => {
+    it('pilot_done maps to step 5 with pilotRunBtn', () => {
+        expect(CHECK_TABLE.pilot_done).toEqual({ step: 5, fieldId: 'pilotRunBtn' });
+        const r = mergeChecks([src('serverCohort', [ok('project'), bad('pilot_done')])]);
+        expect(step(r, 5).state).toBe('red');
+        const r2 = mergeChecks([src('serverCohort', [ok('project'), ok('pilot_done')])]);
+        expect(step(r2, 5).state).toBe('green');
+    });
+
     it('all blocking checks ok => step green', () => {
         const r = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'), ok('output_folder')])]);
         expect(step(r, 2).state).toBe('green');

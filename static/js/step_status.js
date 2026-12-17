@@ -58,6 +58,7 @@ var CHECK_TABLE = {
     gpu_feasibility: { step: 4 },
     hpc_dirty: { step: 4, forceNonBlocking: true },
     datalad_compute: { step: 5 },
+    pilot_done: { step: 5, fieldId: 'pilotRunBtn' },
 };
 
 var SOURCE_DEFAULT_STEP = { clientRunner: 3, clientHpc: 4, serverLocal: 3, serverCohort: 5, serverFs: 2 };

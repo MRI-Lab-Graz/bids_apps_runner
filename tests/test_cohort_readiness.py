@@ -83,7 +83,10 @@ def test_cohort_readiness_rejects_docker_engine(client, disposable_project):
     assert by_id["container_engine"]["ok"] is False
 
 
-def test_cohort_readiness_passes_and_surfaces_execution_adapter(client, disposable_project, tmp_path):
+def test_cohort_readiness_passes_and_surfaces_execution_adapter(client, disposable_project, tmp_path, monkeypatch):
+    import pilot_marker
+    monkeypatch.setattr(pilot_marker, "pilot_state",
+                        lambda *a, **k: {"state": "done", "subject": "sub-01", "detail": ""})
     bids_dir = tmp_path / "bids"
     bids_dir.mkdir()
     container = tmp_path / "fastsurfer_bids_cuda-v2.5.4.sif"
@@ -117,7 +120,10 @@ def test_cohort_readiness_passes_and_surfaces_execution_adapter(client, disposab
     assert data["ready"] is True
 
 
-def test_cohort_readiness_passes_and_surfaces_freesurfer_bids_adapter(client, disposable_project, tmp_path):
+def test_cohort_readiness_passes_and_surfaces_freesurfer_bids_adapter(client, disposable_project, tmp_path, monkeypatch):
+    import pilot_marker
+    monkeypatch.setattr(pilot_marker, "pilot_state",
+                        lambda *a, **k: {"state": "done", "subject": "sub-01", "detail": ""})
     bids_dir = tmp_path / "bids"
     bids_dir.mkdir()
     container = tmp_path / "freesurfer_bids_8.2.0.sif"

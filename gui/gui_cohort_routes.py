@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -13,6 +14,7 @@ from typing import Any, Callable
 from flask import jsonify, request
 
 import login_node_hygiene
+import pilot_marker
 
 _cohort_jobs: dict[str, Any] = {}
 _cohort_jobs_lock = threading.Lock()
@@ -398,7 +400,125 @@ def register_cohort_routes(
                     ),
                 )
 
+        st = _pilot_state_for(project_id, pipeline_id, cohort_cfg)
+        passed = st["state"] in ("done", "waived")
+        checks.append({
+            "id": "pilot_done", "label": "Pilot done for this config",
+            "ok": passed, "blocking": True,
+            "detail": "OK." if passed else _pilot_refusal_detail(st),
+            "failNote": "Run the pilot on one subject (step 5), or waive it.",
+        })
         return cohort_cfg, checks
+
+    def _launch_status(job_id):
+        with _cohort_jobs_lock:
+            job = _cohort_jobs.get(job_id)
+            job = dict(job) if job else None
+        if job and (job.get("status") == "failed" or job.get("returncode") not in (None, 0)):
+            return "failed"
+        return None
+
+    def _current_hash(project_id, pipeline_id):
+        pj = load_project(project_id)
+        return pilot_marker.settings_hash(extract_runtime_config(pj, pipeline_id or None))
+
+    def _pilot_state_for(project_id, pipeline_id, cohort_cfg=None):
+        """Pilot-gate state for a project; never raises (unknown -> not_run)."""
+        base = {"state": "not_run", "subject": None, "detail": "", "waived": False}
+        try:
+            if not project_id or load_project(project_id) is None:
+                return base
+            marker = pilot_marker.read_marker(project_id, pipeline_id or "default")
+            if cohort_cfg is None:
+                try:
+                    cohort_cfg = derive_cohort_config(
+                        extract_runtime_config(load_project(project_id), pipeline_id or None),
+                        project_dir=resolve_project_dir(project_id),
+                        max_concurrent=None, batch_size=None)
+                except ValueError:
+                    cohort_cfg = None
+            dataset = cohort_cfg["datasets"][0] if cohort_cfg else None
+            output_dir = cohort_cfg["paths"]["output_dir"] if cohort_cfg else ""
+            launch_id = (marker or {}).get("launch_job_id")
+            facts = pilot_marker.PilotFacts(
+                find_record=lambda sub, started: pilot_marker.real_find_record(
+                    sub, started, dataset=dataset),
+                sacct_state=lambda j: pilot_marker.real_sacct_state(j),
+                in_head=lambda o, sub: pilot_marker.real_in_head(o, sub),
+                launch_status=lambda: _launch_status(launch_id),
+                now=datetime.now,
+            )
+            res = pilot_marker.pilot_state(
+                marker, _current_hash(project_id, pipeline_id), output_dir, facts)
+            res["waived"] = res["state"] == "waived"
+            return res
+        except Exception as exc:  # polled endpoint: degrade, never 500
+            logging.exception("pilot state failed")
+            return {**base, "detail": f"pilot state unavailable: {exc}"}
+
+    def _pilot_refusal_detail(st):
+        return {
+            "not_run": "Run the pilot on one subject (or waive it) before submitting.",
+            "stale": "Settings changed since the pilot; re-run or waive it.",
+            "running": "The pilot is still running.",
+            "needs_verify": "The pilot finished; verify its output first.",
+            "failed": "The pilot failed" + (f": {st['detail']}" if st.get("detail") else "."),
+        }.get(st["state"], "Pilot not done.")
+
+    def _pilot_args():
+        data = request.get_json(silent=True) or {}
+        return (data.get("project_id") or "").strip(), (data.get("pipeline_id") or "").strip()
+
+    @app.route("/cohort/pilot_state", methods=["GET"])
+    def cohort_pilot_state():
+        return jsonify(_pilot_state_for(
+            (request.args.get("project_id") or "").strip(),
+            (request.args.get("pipeline_id") or "").strip()))
+
+    @app.route("/cohort/pilot_candidates", methods=["GET"])
+    def cohort_pilot_candidates():
+        project_id = (request.args.get("project_id") or "").strip()
+        pipeline_id = (request.args.get("pipeline_id") or "").strip()
+        cohort_cfg, err = _build_cohort_config(project_id, pipeline_id, None, None)
+        if err:
+            return err
+        # submit_bids_cohort.sh: ${SUBJ_LISTS_DIR}/${DS}_subjects_pilot.txt
+        pilot_list = (Path(cohort_cfg["paths"]["subject_lists_dir"])
+                      / f"{cohort_cfg['datasets'][0]}_subjects_pilot.txt")
+        return jsonify(pilot_marker.list_pilot_candidates(
+            cohort_cfg["paths"]["input_dir"], str(pilot_list)))
+
+    @app.route("/cohort/pilot_verify", methods=["POST"])
+    def cohort_pilot_verify():
+        project_id, pipeline_id = _pilot_args()
+        cohort_cfg, err = _build_cohort_config(project_id, pipeline_id, None, None)
+        if err:
+            return err
+        st = _pilot_state_for(project_id, pipeline_id, cohort_cfg)
+        if st["state"] != "needs_verify":
+            return jsonify({"error": "Pilot output is not awaiting verification.",
+                            "pilot_state": st["state"]}), 409
+        subject = st["subject"]
+        res = _pipeline_completeness_status(cohort_cfg, base_dir)
+        if res.get("error") or not res.get("supported", True):
+            ok, detail = False, res.get("error") or "No output checker available."
+        else:
+            pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])")
+            hits = [m for m in res.get("missing_items") or [] if pat.search(str(m))]
+            ok = not hits
+            detail = "Output complete." if ok else f"{len(hits)} missing: {'; '.join(map(str, hits[:5]))}"
+        pilot_marker.record_verification(project_id, pipeline_id or "default", ok, detail)
+        return jsonify(_pilot_state_for(project_id, pipeline_id, cohort_cfg))
+
+    @app.route("/cohort/pilot_waive", methods=["POST"])
+    def cohort_pilot_waive():
+        project_id, pipeline_id = _pilot_args()
+        if not project_id or load_project(project_id) is None:
+            return jsonify({"error": f"Project not found: {project_id}"}), 404
+        pilot_marker.write_marker(
+            project_id, pipeline_id or "default",
+            pilot_marker.waiver_marker(_current_hash(project_id, pipeline_id), datetime.now()))
+        return jsonify(_pilot_state_for(project_id, pipeline_id))
 
     @app.route("/cohort/readiness", methods=["GET"])
     def cohort_readiness():
@@ -598,6 +718,9 @@ def register_cohort_routes(
         dry_run = bool(data.get("dry_run", False))
         resume = bool(data.get("resume", False))
         pilot = bool(data.get("pilot", False))
+        pilot_subject = (data.get("pilot_subject") or "").strip()
+        if pilot_subject and not re.fullmatch(r"sub-[A-Za-z0-9]+", pilot_subject):
+            return jsonify({"error": f"Invalid pilot_subject: {pilot_subject}"}), 400
         max_concurrent = data.get("max_concurrent")
         batch_size = data.get("batch_size")
 
@@ -613,6 +736,11 @@ def register_cohort_routes(
             gpu_error = app_profiles.check_gpu_request_feasible(cohort_cfg.get("hpc", {}))
             if gpu_error:
                 return jsonify({"error": gpu_error}), 400
+            if not dry_run and not pilot:
+                st = _pilot_state_for(project_id, pipeline_id, cohort_cfg)
+                if st["state"] not in ("done", "waived"):
+                    return jsonify({"error": _pilot_refusal_detail(st),
+                                    "pilot_state": st["state"]}), 409
 
         project_dir = resolve_project_dir(project_id)
         cohort_dir = project_dir / "logs" / "cohort"
@@ -636,6 +764,8 @@ def register_cohort_routes(
             cmd.append("--resume")
         if pilot:
             cmd.append("--pilot")
+            if pilot_subject:
+                cmd.extend(["--pilot-subject", pilot_subject])
         # setup/submit clone, save, prefetch and slurm-schedule: real work.
         # In the allocation run_prefetch sees SLURM_JOB_ID and runs inline.
         # `status` is sacct only and a dry run only prints -- both stay here.
@@ -657,6 +787,13 @@ def register_cohort_routes(
                 "started_at": time.time(),
                 "finished_at": None,
             }
+
+        if command == "submit" and pilot and pilot_subject and not dry_run:
+            pilot_marker.write_marker(
+                project_id, pipeline_id or "default",
+                pilot_marker.new_pilot_marker(
+                    pilot_subject, _current_hash(project_id, pipeline_id),
+                    job_id, datetime.now()))
 
         threading.Thread(
             target=_run_cohort_async, args=(job_id, cmd, log_file), daemon=True
