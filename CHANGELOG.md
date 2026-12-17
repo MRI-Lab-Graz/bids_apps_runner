@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Step 2 now requires clicking Apply before it turns green.
 - Run App: step bar with green/red/grey step badges and jump-to-field; `/run_readiness/fs` filesystem readiness endpoint; cohort check that app_name equals the output folder name; Step N headers.
 
 ## v1.1.4

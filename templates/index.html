@@ -579,6 +579,10 @@
                             <div class="form-text">Optional: required for fMRIPrep and QSIPrep when FreeSurfer is used.</div>
                         </div>
                     </div>
+                    <div class="mb-3">
+                        <button type="button" id="step2ApplyBtn" class="btn btn-accent" onclick="stepApply.apply(handleSaveAndRun.bind(null, false))" disabled>Apply</button>
+                        <div class="form-text">Saves the project and confirms these choices.</div>
+                    </div>
                     </div>
                 </div><!-- end sharedRunSection -->
 
@@ -1826,6 +1830,7 @@
     <script src="{{ url_for('static', filename='js/readiness_panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/step_status.js') }}"></script>
     <script src="{{ url_for('static', filename='js/step_bar.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/step_apply.js') }}"></script>
     <!-- Warns this OS user about stale VS Code Remote-SSH server stacks
          lingering on this host (HPC login node footprint hygiene -- see
          CLAUDE.md). Self-contained, no shared state, checked once on page
@@ -3154,21 +3159,21 @@
 
                                                 async function handleSaveAndRun(shouldRun) {
             if (shouldRun && !ensureProjectLoadedForRun('starting the runner')) {
-                return;
+                return false;
             }
             if (shouldRun && !ensureRunnerPreflightReady('start the runner')) {
-                return;
+                return false;
             }
 
             const { common: activeCommon, app: activeApp, missingRequired, missingReconSpec } = syncActivePipelineFromForm();
 
             if (missingRequired.length > 0) {
                 showStatus(`Please set required app option(s): ${missingRequired.join(', ')}`, true);
-                return;
+                return false;
             }
             if (missingReconSpec) {
                 showStatus('Please select a Reconstruction Workflow (--recon-spec) for QSIRecon.', true);
-                return;
+                return false;
             }
 
             const config = {
@@ -3235,11 +3240,14 @@
                     if (_noOptsNotice) _noOptsNotice.remove();
                     if (shouldRun) executeNow();
                     else document.getElementById('runApp').style.display = 'inline-block';
+                    return true;
                 } else {
                     showStatus(resData.error, true);
+                    return false;
                 }
             } catch (e) {
                 showStatus("Failed to save config: " + e.message, true);
+                return false;
             }
         }
 
@@ -4796,7 +4804,7 @@
             if (typeof initStepBar === 'function') {
                 window.stepBar = initStepBar({
                     containerId: 'stepBar',
-                    getClientRunner: evaluateRunnerPreflight,
+                    getClientRunner: () => window.stepApply ? stepApply.withApplyCheck(evaluateRunnerPreflight()) : evaluateRunnerPreflight(),
                     getClientHpc: evaluateHpcPreflight,
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
                     fetchFs: (p) => fetch('/run_readiness/fs?' + new URLSearchParams(

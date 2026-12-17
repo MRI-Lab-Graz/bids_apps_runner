@@ -379,6 +379,7 @@ async function switchActivePipelineById(pipelineId, options = {}) {
         selectEl.value = currentPipelineId;
     }
     await applyPipelineEntryToRunnerForm(currentProjectPipelines[currentPipelineId], { markDirty });
+    if (window.stepApply) stepApply.markApplied();   // a preset's own values count as applied
     // Server-fed step badges belong to the previous preset: grey, then refresh.
     if (window.stepBar && window.stepBar.pipelineChanged) window.stepBar.pipelineChanged().catch((e) => console.error('step bar refresh failed', e));
 }
@@ -1383,6 +1384,8 @@ async function restoreProjectLoadDetails(cfg, common, loadToken) {
             // banner it shouldn't have.
             _updateFetchHelpBtnOnly();
             updateContainerDownloadBtnVisibility();
+            if (window.stepApply) stepApply.markApplied();   // restored values count as applied
+            if (window.stepBar && window.stepBar.refreshClient) window.stepBar.refreshClient();
         }
     } catch (e) {
         console.warn('Background project restore failed:', e);

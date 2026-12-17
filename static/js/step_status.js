@@ -44,6 +44,7 @@ var CHECK_TABLE = {
     output_location: { step: 2, fieldId: 'output_folder' },
     scratch_location: { step: 2 },
     datalad_ssh: { step: 2 },
+    step2_applied: { step: 2, fieldId: 'step2ApplyBtn' },
     options: { step: 3 },
     fs_license: { step: 3, fieldId: 'fs_license_file', aliases: ['fs_license_file'] },
     execution_adapter: { step: 3 },

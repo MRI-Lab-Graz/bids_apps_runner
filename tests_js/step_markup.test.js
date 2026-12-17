@@ -56,4 +56,11 @@ describe('Run App step markup', () => {
             const n = (html.match(new RegExp('(^|[\\s,}])' + esc + '\\s*\\{', 'g')) || []).length;
             expect(n).toBe(1);
         });
+
+    it('has one step2ApplyBtn in Container & Tools and loads step_apply.js after step_bar.js', () => {
+        expect(html.match(/id="step2ApplyBtn"/g)).toHaveLength(1);
+        expect(html.indexOf('id="step2ApplyBtn"')).toBeLessThan(html.indexOf('end sharedRunSection'));
+        expect(html.indexOf('id="step2ApplyBtn"')).toBeGreaterThan(html.indexOf('id="sharedRunSection"'));
+        expect(html.indexOf('js/step_apply.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
+    });
 });
