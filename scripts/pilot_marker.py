@@ -16,6 +16,8 @@ from job_record import records_root
 VOLATILE_KEYS = frozenset({"option_help_cache"})
 _ID = re.compile(r"[\w.-]+")
 _SECTIONS = ("common", "app", "hpc")
+# Step-5 settings: tweaking them before the full submit must not void the pilot.
+HPC_EXCLUDED_KEYS = frozenset({"max_concurrent", "notify_email", "monitor_jobs"})
 
 
 def _strip(obj):
@@ -28,6 +30,8 @@ def _strip(obj):
 
 def settings_hash(runtime_cfg: dict) -> str:
     sub = _strip({k: runtime_cfg.get(k) for k in _SECTIONS})
+    if isinstance(sub.get("hpc"), dict):
+        sub["hpc"] = {k: v for k, v in sub["hpc"].items() if k not in HPC_EXCLUDED_KEYS}
     blob = json.dumps(sub, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()
 
@@ -91,7 +95,7 @@ class PilotFacts:
     find_record: Callable[[str, str], dict | None]
     sacct_state: Callable[[str], str]
     in_head: Callable[[str, str], bool]
-    launch_status: Callable[[], str | None]
+    launch_status: Callable[[], str | None]  # running|completed|failed|None
     now: Callable[[], datetime]
 
 
@@ -132,6 +136,11 @@ def pilot_state(marker, current_hash, output_dir, facts) -> dict:
         return out("failed", "marker is unreadable (started_at)")
     rec = facts.find_record(subject, started)
     if rec is None:
+        launch = facts.launch_status()
+        if launch == "running":
+            return out("running", "submitting")
+        if launch == "completed":
+            return out("failed", "launch finished without submitting a job; see the cohort log")
         if facts.now().replace(tzinfo=None) - started_dt < SUBMIT_WINDOW:
             return out("running", "submitting")
         return out("failed", "no job record found")
@@ -152,7 +161,7 @@ def pilot_state(marker, current_hash, output_dir, facts) -> dict:
     return out("failed", verified.get("detail", ""))
 
 
-def real_find_record(subject, started_at, root=None, dataset=None) -> dict | None:
+def real_find_record(subject, started_at, root=None, dataset=None, output_path=None) -> dict | None:
     best = None
     for d in sorted(Path(root or records_root()).glob("*/record.json")):
         try:
@@ -165,6 +174,10 @@ def real_find_record(subject, started_at, root=None, dataset=None) -> dict | Non
         if [x.strip() for x in subs if x.strip()] != [subject]:
             continue
         if dataset is not None and rec.get("dataset") != dataset:
+            continue
+        if output_path is not None and rec.get("output_path") != output_path:
+            continue
+        if "_pilot" not in str(rec.get("subject_list", "")):
             continue
         sub = rec["submitted"]
         if sub >= started_at and (best is None or sub >= best["submitted"]):

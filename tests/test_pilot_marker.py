@@ -114,7 +114,7 @@ from datetime import datetime, timedelta
 NOW = datetime(2026, 12, 17, 12, 0, 0)
 
 
-def _facts(record=None, sacct="COMPLETED", in_head=True, launch=None, now=NOW, calls=None):
+def _facts(record=None, sacct="COMPLETED", in_head=True, launch=None, now=NOW, calls=None):  # launch: running|completed|failed|None
     def find(subject, started_at):
         if calls is not None:
             calls.append((subject, started_at))
@@ -209,7 +209,7 @@ def test_real_find_record_newest_match(tmp_path):
         d = tmp_path / aid
         d.mkdir()
         (d / "subjects.txt").write_text(subs)
-        (d / "record.json").write_text(json.dumps({"array_id": aid, "submitted": sub}))
+        (d / "record.json").write_text(json.dumps({"array_id": aid, "submitted": sub, "subject_list": "/l/d_subjects_pilot.txt"}))
     mk("1", "sub-01\n", "2026-12-17T10:00:00")  # older than start
     mk("2", "sub-01\n", "2026-12-17T12:01:00")
     mk("3", "sub-01\n", "2026-12-17T12:05:00")
@@ -254,7 +254,7 @@ def test_real_find_record_dataset_filter(tmp_path):
         d.mkdir()
         (d / "subjects.txt").write_text("sub-01\n")
         (d / "record.json").write_text(json.dumps(
-            {"array_id": aid, "dataset": ds, "submitted": f"2026-12-17T12:0{aid}:00"}))
+            {"array_id": aid, "dataset": ds, "subject_list": "/l/d_subjects_pilot.txt", "submitted": f"2026-12-17T12:0{aid}:00"}))
     s = "2026-12-17T12:00:00"
     assert pm.real_find_record("sub-01", s, root=tmp_path, dataset="A")["array_id"] == "1"
     assert pm.real_find_record("sub-01", s, root=tmp_path, dataset="B")["array_id"] == "2"
@@ -303,3 +303,53 @@ def test_unreadable_started_at():
 def test_waived_and_stale_beat_launch_failed():
     assert _state(pm.waiver_marker("H", NOW), _facts(launch="failed"))["state"] == "waived"
     assert _state(_marker(), _facts(launch="failed"), h="x")["state"] == "stale"
+
+
+# ---- final-review fixes ----
+def test_hash_ignores_step5_hpc_keys_only_in_hpc():
+    base = pm.settings_hash(CFG)
+    for k in ("max_concurrent", "notify_email", "monitor_jobs"):
+        c = copy.deepcopy(CFG)
+        c["hpc"][k] = "zzz"
+        assert pm.settings_hash(c) == base, k
+    c = copy.deepcopy(CFG)
+    c["app"]["options"]["max_concurrent"] = 3
+    assert pm.settings_hash(c) != base
+    c = copy.deepcopy(CFG)
+    c["hpc"]["partition"] = "gpu"
+    assert pm.settings_hash(c) != base
+
+
+def test_no_record_launch_running_is_running_even_after_window():
+    old = pm.new_pilot_marker("sub-01", "H", "42", NOW - timedelta(hours=5))
+    r = _state(old, _facts(launch="running"))
+    assert r["state"] == "running" and r["detail"] == "submitting"
+
+
+def test_no_record_launch_completed_is_failed():
+    r = _state(_marker(), _facts(launch="completed"))
+    assert r["state"] == "failed"
+    assert r["detail"] == "launch finished without submitting a job; see the cohort log"
+
+
+def test_no_record_launch_unknown_uses_window():
+    assert _state(_marker(), _facts(launch=None))["state"] == "running"
+    old = pm.new_pilot_marker("sub-01", "H", "42", NOW - timedelta(hours=2))
+    assert _state(old, _facts(launch=None))["state"] == "failed"
+
+
+def test_real_find_record_output_path_and_pilot_list(tmp_path):
+    def mk(aid, out, lst):
+        d = tmp_path / aid
+        d.mkdir()
+        (d / "subjects.txt").write_text("sub-01\n")
+        (d / "record.json").write_text(json.dumps(
+            {"array_id": aid, "output_path": out, "subject_list": lst,
+             "submitted": "2026-12-17T12:0%s:00" % aid}))
+    mk("1", "/o/a", "/l/d_subjects_pilot.txt")
+    mk("2", "/o/b", "/l/d_subjects_pilot.txt")
+    mk("3", "/o/a", "/l/d_subjects.txt")  # newer, but not a pilot list
+    s = "2026-12-17T12:00:00"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, output_path="/o/a")["array_id"] == "1"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, output_path="/o/b")["array_id"] == "2"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, output_path="/o/c") is None

@@ -116,9 +116,20 @@ def _pipeline_completeness_status(cohort_cfg: dict[str, Any], base_dir: Path) ->
     expected_sessions = cohort_cfg["bids_app"].get("expected_sessions") or []
 
     script_path = base_dir / "scripts" / "check_app_output.py"
+    # check_app_output.py resolves <derivatives_dir>/<app_name>[/<variant>];
+    # cohort output_dir already IS that pipeline folder, so hand it the parent
+    # (qsirecon without a variant is resolved as derivatives_dir itself).
+    base_name, _, variant = app_name.partition("@")
+    out_path = Path(derivatives_dir)
+    if base_name.lower() == "qsirecon" and not variant:
+        checker_deriv = out_path
+    elif variant:
+        checker_deriv = out_path.parent.parent
+    else:
+        checker_deriv = out_path.parent
     cmd = [
         sys.executable, str(script_path),
-        bids_dir, derivatives_dir,
+        bids_dir, str(checker_deriv),
         "-p", app_name,
         "--json", "--quiet",
     ]
@@ -411,12 +422,15 @@ def register_cohort_routes(
         return cohort_cfg, checks
 
     def _launch_status(job_id):
+        """running | completed | failed, or None when the GUI has no record."""
         with _cohort_jobs_lock:
             job = _cohort_jobs.get(job_id)
             job = dict(job) if job else None
-        if job and (job.get("status") == "failed" or job.get("returncode") not in (None, 0)):
+        if not job:
+            return None
+        if job.get("status") in ("failed", "cancelled") or job.get("returncode") not in (None, 0):
             return "failed"
-        return None
+        return "completed" if job.get("status") == "completed" else "running"
 
     def _current_hash(project_id, pipeline_id):
         pj = load_project(project_id)
@@ -442,7 +456,7 @@ def register_cohort_routes(
             launch_id = (marker or {}).get("launch_job_id")
             facts = pilot_marker.PilotFacts(
                 find_record=lambda sub, started: pilot_marker.real_find_record(
-                    sub, started, dataset=dataset),
+                    sub, started, dataset=dataset, output_path=output_dir or None),
                 sacct_state=lambda j: pilot_marker.real_sacct_state(j),
                 in_head=lambda o, sub: pilot_marker.real_in_head(o, sub),
                 launch_status=lambda: _launch_status(launch_id),
@@ -500,13 +514,23 @@ def register_cohort_routes(
                             "pilot_state": st["state"]}), 409
         subject = st["subject"]
         res = _pipeline_completeness_status(cohort_cfg, base_dir)
-        if res.get("error") or not res.get("supported", True):
-            return jsonify({"error": res.get("error") or "No output checker available."}), 502
-        else:
-            pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])")
-            hits = [m for m in res.get("missing_items") or [] if pat.search(str(m))]
-            ok = not hits
-            detail = "Output complete." if ok else f"{len(hits)} missing: {'; '.join(map(str, hits[:5]))}"
+        if not res.get("supported", True):
+            return jsonify({"error": "No output checker exists for this pipeline; "
+                                     "waive the pilot instead."}), 502
+        if res.get("error"):
+            return jsonify({"error": res["error"]}), 502
+        items = [str(m) for m in res.get("missing_items") or []]
+        # Fail closed: an item naming no subject (e.g. "Pipeline directory not
+        # found") means the checker did not actually inspect the output.
+        for m in items:
+            if "not found" in m.lower() and "sub-" not in m:
+                return jsonify({"error": m}), 502
+        if any("sub-" not in m for m in items):
+            return jsonify({"error": next(m for m in items if "sub-" not in m)}), 502
+        pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])")
+        hits = [m for m in items if pat.search(m)]
+        ok = not hits
+        detail = "Output complete." if ok else f"{len(hits)} missing: {'; '.join(hits[:5])}"
         pilot_marker.record_verification(project_id, pipeline_id or "default", ok, detail)
         return jsonify(_pilot_state_for(project_id, pipeline_id, cohort_cfg))
 
@@ -782,6 +806,8 @@ def register_cohort_routes(
                     pilot_marker.new_pilot_marker(
                         pilot_subject, _current_hash(project_id, pipeline_id),
                         job_id, datetime.now()))
+            except ValueError as exc:
+                return jsonify({"error": f"Invalid project or pipeline id: {exc}"}), 400
             except OSError as exc:
                 return jsonify({"error": f"Could not write pilot marker: {exc}"}), 500
 

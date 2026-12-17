@@ -53,9 +53,7 @@ def _q(ctx):
 
 def _hash(ctx):
     pj = prism_app_runner.ProjectManager.load_project(ctx["id"])
-    return pm.settings_hash(prism_app_runner._extract_runtime_config(pj, "default")
-                            if hasattr(prism_app_runner, "_extract_runtime_config")
-                            else prism_app_runner.extract_runtime_config(pj, "default"))
+    return pm.settings_hash(prism_app_runner._extract_runtime_config(pj, "default"))
 
 
 def _marker(ctx, **kw):
@@ -68,7 +66,7 @@ def _marker(ctx, **kw):
 def _facts_ok(monkeypatch, record=True, sacct="COMPLETED", in_head=True):
     seen = {}
 
-    def find(subject, started, root=None, dataset=None):
+    def find(subject, started, root=None, dataset=None, output_path=None):
         seen["dataset"] = dataset
         return {"finish_id": 7} if record else None
 
@@ -171,7 +169,8 @@ def test_verify_infrastructure_error_is_502_and_marker_untouched(client, proj, m
     before = pm.read_marker(proj["id"], "default")
     _completeness(monkeypatch, supported=False, error="no checker for app")
     r = _verify(client, proj)
-    assert r.status_code == 502 and "no checker" in r.get_json()["error"]
+    assert r.status_code == 502 and r.get_json()["error"] == (
+        "No output checker exists for this pipeline; waive the pilot instead.")
     assert pm.read_marker(proj["id"], "default") == before
     assert _state(client, proj)["state"] == "needs_verify"
     # retry succeeds
@@ -292,3 +291,86 @@ def test_pilot_response_reports_marker(client, proj, launched):
     assert d["pilot_marker"] is False
     assert d["warning"] == ("Pilot launched without a chosen subject; it cannot satisfy "
                             "the pilot gate. Choose a pilot subject.")
+
+
+def test_verify_fails_closed_on_pipeline_dir_not_found(client, proj, monkeypatch):
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    before = pm.read_marker(proj["id"], "default")
+    _completeness(monkeypatch, missing=["Pipeline directory not found: /x/y"])
+    r = _verify(client, proj)
+    assert r.status_code == 502 and "not found" in r.get_json()["error"]
+    assert pm.read_marker(proj["id"], "default") == before
+
+
+def test_verify_fails_closed_on_any_unnamed_item(client, proj, monkeypatch):
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    _completeness(monkeypatch, missing=["something odd", "sub-02: x"])
+    assert _verify(client, proj).status_code == 502
+
+
+def test_verify_other_subjects_missing_still_passes(client, proj, monkeypatch):
+    _marker(proj)
+    _facts_ok(monkeypatch)
+    _completeness(monkeypatch, missing=["sub-02: x"])
+    assert _verify(client, proj).get_json()["state"] == "done"
+
+
+@pytest.mark.parametrize("job,want", [
+    (None, None), ({"status": "running"}, "running"), ({"status": "starting"}, "running"),
+    ({"status": "completed", "returncode": 0}, "completed"),
+    ({"status": "failed", "returncode": 1}, "failed"),
+    ({"status": "cancelled"}, "failed")])
+def test_launch_status_fact_mapping(client, proj, launched, monkeypatch, job, want):
+    seen = {}
+    real = pm.pilot_state
+
+    def spy(marker, h, out, facts):
+        seen["v"] = facts.launch_status()
+        return real(marker, h, out, facts)
+    monkeypatch.setattr(pm, "pilot_state", spy)
+    _marker(proj, launch_job_id="jobX")
+    if job:
+        cohort._cohort_jobs["jobX"] = job
+    try:
+        _state(client, proj)
+    finally:
+        cohort._cohort_jobs.pop("jobX", None)
+    assert seen["v"] == want
+
+
+def test_find_record_bound_to_dataset_and_output_path(client, proj, monkeypatch):
+    _marker(proj)
+    seen = {}
+
+    def find(subject, started, root=None, dataset=None, output_path=None):
+        seen.update(dataset=dataset, output_path=output_path)
+        return None
+    monkeypatch.setattr(pm, "real_find_record", find)
+    _state(client, proj)
+    assert seen["output_path"] == str(proj["tmp"] / "out") and seen["dataset"]
+
+
+def test_pilot_marker_invalid_id_is_400(client, proj, launched):
+    r = client.post("/cohort/run", json={"command": "submit", "project_id": proj["id"],
+                                         "pipeline_id": "bad id!", "pilot": True,
+                                         "pilot_subject": "sub-01"})
+    assert r.status_code in (400, 404)
+
+
+def test_completeness_checker_sees_real_output(tmp_path, monkeypatch):
+    """Real checker, no fakes: output_dir is the pipeline folder itself."""
+    from pathlib import Path
+    monkeypatch.setattr(cohort.login_node_hygiene, "compute_node_cmd", lambda c, **k: c)
+    bids = tmp_path / "bids"
+    (bids / "sub-01" / "anat").mkdir(parents=True)
+    (bids / "sub-01" / "anat" / "sub-01_T1w.nii.gz").write_text("x")
+    out = tmp_path / "derivatives" / "freesurfer"
+    (out / "logs").mkdir(parents=True)
+    cfg = {"paths": {"input_dir": str(bids), "output_dir": str(out)},
+           "bids_app": {"app_name": "freesurfer"}}
+    res = cohort._pipeline_completeness_status(cfg, Path(prism_app_runner.__file__).parent)
+    assert res["supported"] and res["error"] is None
+    assert any("sub-01" in m for m in res["missing_items"])
+    assert not any("Pipeline directory not found" in m for m in res["missing_items"])
