@@ -226,5 +226,5 @@ tightened by finding 5b: the pilot is done only when the pilot's **finish job**
 is COMPLETED and the subject's output is present in the study dataset's `HEAD`
 (checked with ref-level commands such as `git ls-tree`, not `git status`), in
 addition to the output check. Stale rule unchanged. This is the repo's own
-handoff-contract rule applied to the pilot. Proposed, pending the user's
-confirmation; it only affects slice 2.
+handoff-contract rule applied to the pilot. Confirmed by the user on
+2026-12-17; it only affects slice 2.
