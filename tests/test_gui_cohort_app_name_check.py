@@ -1,0 +1,50 @@
+import pytest
+
+from test_cohort_readiness import client, disposable_project, _save  # noqa: F401
+
+
+def _readiness(client, project_id, tmp_path, output_folder, app_name):
+    bids_dir = tmp_path / "bids"
+    bids_dir.mkdir(exist_ok=True)
+    container = tmp_path / "app.sif"
+    container.write_text("fake")
+    common = {
+        "bids_folder": str(bids_dir),
+        "output_folder": output_folder,
+        "container": str(container),
+        "container_engine": "apptainer",
+    }
+    if app_name is not None:
+        common["pipeline_app_name"] = app_name
+    _save(
+        project_id,
+        common,
+        {"analysis_level": "participant", "options": [], "mounts": []},
+        hpc={"partition": "hpc", "time": "20:00:00", "mem": "32G", "cpus": 1},
+    )
+    data = client.get(f"/cohort/readiness?project_id={project_id}").get_json()
+    return {c["id"]: c for c in data["checks"]}
+
+
+def test_equal_names_ok(client, disposable_project, tmp_path):
+    by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer"), "freesurfer")
+    c = by_id["app_name_matches_output"]
+    assert c["ok"] is True and c["blocking"] is True
+    assert c["label"] == "App name matches output folder name"
+
+
+def test_differing_names_fail_and_name_both(client, disposable_project, tmp_path):
+    by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer"), "freesurfer_bids")
+    c = by_id["app_name_matches_output"]
+    assert c["ok"] is False
+    assert "freesurfer_bids" in c["detail"] and "freesurfer" in c["detail"]
+
+
+def test_trailing_slash_ignored(client, disposable_project, tmp_path):
+    by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer") + "/", "freesurfer")
+    assert by_id["app_name_matches_output"]["ok"] is True
+
+
+def test_missing_app_name_not_emitted(client, disposable_project, tmp_path):
+    by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer"), None)
+    assert "app_name_matches_output" not in by_id

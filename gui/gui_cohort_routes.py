@@ -352,6 +352,21 @@ def register_cohort_routes(
                 ),
             )
 
+            # derive_cohort_config falls back to the placeholder "bids_app"
+            # when pipeline_app_name is unset, so only check a real value.
+            # Output folder name = basename of output_folder, as in
+            # derive_cohort_config's output_dir_name (trailing "/" ignored).
+            app_name = cohort_cfg["bids_app"]["app_name"] if common.get("pipeline_app_name") else ""
+            out_name = os.path.basename(str(output_folder).rstrip("/"))
+            if app_name and out_name:
+                same = app_name == out_name
+                add(
+                    "app_name_matches_output",
+                    "App name matches output folder name",
+                    same,
+                    detail="OK." if same else f"app_name '{app_name}' != output folder '{out_name}'",
+                )
+
             import app_profiles  # lazy -- scripts/ is on sys.path at runtime
 
             gpu_warning = app_profiles.check_gpu_request_feasible(cohort_cfg.get("hpc", {}))

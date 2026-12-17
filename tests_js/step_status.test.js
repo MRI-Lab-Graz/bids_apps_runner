@@ -24,6 +24,13 @@ describe('mergeChecks', () => {
         expect(step(r2, 2).state).toBe('green');
     });
 
+    it('app_name_matches_output maps to step 2 and turns it red when not ok', () => {
+        const r = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'), bad('app_name_matches_output')])]);
+        expect(step(r, 2).state).toBe('red');
+        const r2 = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'), ok('app_name_matches_output')])]);
+        expect(step(r2, 2).state).toBe('green');
+    });
+
     it('no project => step1 red, steps 2-5 grey even if their checks are ok', () => {
         const r = mergeChecks([src('serverLocal', [bad('project'), ok('bids_folder'), ok('options'), ok('hpc_mem'), ok('datalad_compute')])]);
         expect(step(r, 1).state).toBe('red');

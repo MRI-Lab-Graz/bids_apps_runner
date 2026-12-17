@@ -35,6 +35,7 @@ var CHECK_TABLE = {
     bids: { step: 2, fieldId: 'bids_folder', aliases: ['bids_folder'] },
     output: { step: 2, fieldId: 'output_folder', aliases: ['output_folder'] },
     container: { step: 2, fieldId: 'container_select' },
+    app_name_matches_output: { step: 2, fieldId: 'output_folder' },
     templateflow_dir: { step: 2 },
     container_engine: { step: 2, fieldId: 'container_engine' },
     bids_exists: { step: 2, fieldId: 'bids_folder' },
