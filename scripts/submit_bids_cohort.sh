@@ -72,6 +72,9 @@
 #                  "submit" through the full container/mount/DataLad
 #                  provenance path, just for one subject, to sanity-check
 #                  everything before committing to the whole cohort
+#   --pilot-subject sub-XX
+#                  submit only: like --pilot, but pin the pilot to this
+#                  subject (must survive the input filter, else skipped)
 #
 # Prerequisites
 # ─────────────
@@ -114,6 +117,7 @@ CONFIG="${REPO_DIR}/configs/cohort_hpc_example.json"
 DRY_RUN=false
 RESUME=false
 PILOT=false
+PILOT_SUBJECT=""         # --pilot-subject: pin the pilot instead of a random pick
 FILTER_DATASETS=()
 SUBJ_LISTS_DIR=""        # resolved from config
 # Only ever set via --batch-idx/--submission-log/--commit-prefix, used by
@@ -132,6 +136,25 @@ run() {
         echo "[DRY-RUN] $*"
     else
         "$@"
+    fi
+}
+
+# Narrow a dataset's subject list to the pilot subject: PILOT_SUBJECT if given
+# (must already be in the filtered list), else one random subject.
+pick_pilot_subject() {
+    local ds="$1" list="$2"
+    if [[ -z "$PILOT_SUBJECT" ]]; then
+        log "[$ds] Picking 1 random subject for pilot..."
+        run shuf -n 1 -o "$list" "$list" \
+            || { warn "[$ds] Failed to build pilot subject list"; return 1; }
+    elif $DRY_RUN; then
+        echo "[DRY-RUN] pilot list <- ${PILOT_SUBJECT}"
+    elif grep -Fxq -- "$PILOT_SUBJECT" "$list"; then
+        log "[$ds] Pilot subject: ${PILOT_SUBJECT}"
+        printf '%s\n' "$PILOT_SUBJECT" > "$list"
+    else
+        warn "[$ds] Pilot subject '${PILOT_SUBJECT}' is not in the input-filtered subject list -- skipping"
+        return 1
     fi
 }
 
@@ -168,6 +191,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)        DRY_RUN=true;           shift ;;
         --resume)         RESUME=true;            shift ;;
         --pilot)          PILOT=true;             shift ;;
+        --pilot-subject)  PILOT=true; PILOT_SUBJECT="${2:-}"; shift 2 || shift ;;
         # Internal, used only by the finish-job chain a batched cohort
         # submits into itself (see schedule_one_batch/cmd_continue_batch) --
         # not documented in cmd_help's public command list.
@@ -178,6 +202,8 @@ while [[ $# -gt 0 ]]; do
         *) die "Unknown option: $1" ;;
     esac
 done
+[[ -z "$PILOT_SUBJECT" || "$PILOT_SUBJECT" =~ ^sub-[A-Za-z0-9]+$ ]] \
+    || die "--pilot-subject needs an id like sub-01 (got '${PILOT_SUBJECT}')"
 
 # ── Resolve config values ─────────────────────────────────────────────────────
 resolve_config() {
@@ -1376,9 +1402,8 @@ cmd_submit() {
                     || { rm -f "$subj_list"; failed=$((failed + 1)); continue; }
             fi
             if $PILOT; then
-                log "[$DS] Picking 1 random subject for pilot..."
-                run shuf -n 1 -o "$subj_list" "$subj_list" \
-                    || { warn "[$DS] Failed to build pilot subject list"; failed=$((failed + 1)); continue; }
+                pick_pilot_subject "$DS" "$subj_list" \
+                    || { failed=$((failed + 1)); continue; }
             fi
         fi
 

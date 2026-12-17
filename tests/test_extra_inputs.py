@@ -124,7 +124,7 @@ class TestCohortScriptWiring:
         assert 'extra_inputs.py" filter' in self.SRC
         first, last = submit.find("filter_extra_inputs"), submit.rfind("filter_extra_inputs")
         assert 0 <= first < last < submit.find('prefetch_cohort_subjects "$DS"')
-        assert first < submit.find("shuf -n 1")  # pilot can't draw a dropped subject
+        assert first < submit.find('pick_pilot_subject "$DS"')  # pilot can't draw a dropped subject
 
     def test_main_input_update_is_opt_in_and_runs_before_subject_list(self):
         # derivative inputs (qsirecon/xcp_d) grow between runs; the subject

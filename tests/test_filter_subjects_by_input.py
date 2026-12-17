@@ -104,4 +104,4 @@ def test_profiles_declare_inputs():
 def test_submit_script_filters_before_pilot_pick():
     src = (SCRIPTS / "submit_bids_cohort.sh").read_text()
     flt = src.index("filter_subjects_by_input.py")
-    assert flt < src.index("Picking 1 random subject for pilot")
+    assert flt < src.index('pick_pilot_subject "$DS"')
