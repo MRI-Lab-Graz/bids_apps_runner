@@ -1,6 +1,11 @@
 #!/bin/bash
 # Start script for BIDS App Runner GUI
 
+# On a bare SLURM login node, point at the compute-node launcher (then continue).
+if command -v sbatch >/dev/null 2>&1 && [ -z "${SLURM_JOB_ID:-}${SLURM_JOBID:-}" ] && [ -z "${PRISM_GUI_ON_NODE:-}" ]; then
+    echo "Hint: this looks like a login node. Prefer scripts/start_gui_on_node.sh (GUI on a compute node)." >&2
+fi
+
 # Get the project directory (same as this script's location)
 PROJECT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 VENV_PATH="$PROJECT_DIR/.appsrunner"
