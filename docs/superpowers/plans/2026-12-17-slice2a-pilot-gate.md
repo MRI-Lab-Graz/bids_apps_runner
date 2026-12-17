@@ -14,7 +14,7 @@
 
 - Pilot done = the pilot's **finish job** is `COMPLETED` in `sacct` AND the subject's output is in the output dataset's `HEAD` (`git -C <output_dir> ls-tree --name-only HEAD <subject>/` is non-empty; ref-level only, never `git status`/`diff`/`add`) AND the output check passes for that subject. Stale when the steps 2-4 settings hash changes. A waiver is a marker with `waived: true` that goes stale the same way.
 - Nothing heavy on the login node: the output check goes through `login_node_hygiene.compute_node_cmd` (already inside `_pipeline_completeness_status`); `sacct` and `git ls-tree` are the allowed status/ref-level reads. No new shell-out may contain `git status`.
-- Markers live in `<job_record.records_root().parent>/pilot_markers/<project_id>__<pipeline_id>.json` (default `/cl_tmp/mrilabgraz/pilot_markers/`), written atomically (tmp + replace, like `job_record.save_json`). Never under `/usr/people`.
+- Markers live in `<job_record.records_root().parent>/pilot_markers/<project_id>/<pipeline_id>.json` (default `/cl_tmp/mrilabgraz/pilot_markers/`), written atomically (tmp + replace, like `job_record.save_json`). Never under `/usr/people`.
 - A new polled endpoint must be added to `POLLED_ENDPOINTS` in `prism_app_runner.py` (slice 1 lesson: polls must not reset the idle shutdown).
 - New JS in `static/js/`, tests in `tests_js/`; backend logic in `scripts/` and `gui/gui_cohort_routes.py`, not `prism_app_runner.py`.
 - Run Python tests with `srun`/`sbatch` via `~/.local/bin/uv run --no-project --with pytest --with pytest-cov --with flask --with waitress --with requests python -m pytest ...`; JS via `srun` with `.node-runtime/bin` on PATH (`node_modules` symlinked in a worktree). Shell text must not contain "datalad" or "git status" (hook).
