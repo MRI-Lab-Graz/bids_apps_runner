@@ -1,0 +1,53 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const html = fs.readFileSync(path.resolve(__dirname, '../templates/index.html'), 'utf8');
+const doc = new DOMParser().parseFromString(html, 'text/html');
+const runner = doc.getElementById('runnerTab');
+
+const MAP = {
+    'Container & Tools': 2, 'Data Locations': 2,
+    'QSIRecon Settings': 3, 'App-Specific Arguments': 3, 'Custom Options & Mounts': 3,
+    'Execution Parameters': 4, 'Runner Overrides': 4, 'Resource Controls': 4,
+    'Execution': 5, 'Preview & Submit': 5,
+};
+
+describe('Run App step markup', () => {
+    it('has #stepBar inside #runnerTab, above the scope notice', () => {
+        const bar = runner.querySelector('#stepBar');
+        expect(bar).not.toBeNull();
+        const notice = runner.querySelector('#runnerProjectScopeNotice');
+        expect(bar.compareDocumentPosition(notice) & 4).toBeTruthy(); // notice follows bar
+    });
+
+    it('marks all ten section headers with data-step and "Step N · title"', () => {
+        const headers = [...runner.querySelectorAll('.section-header')];
+        expect(headers).toHaveLength(10);
+        for (const h of headers) {
+            const n = Number(h.getAttribute('data-step'));
+            expect(n).toBeGreaterThanOrEqual(1);
+            expect(n).toBeLessThanOrEqual(5);
+            const m = h.textContent.trim().match(/^Step (\d) · (.+?)(\s+Documentation)?$/);
+            expect(m, h.textContent).not.toBeNull();
+            expect(Number(m[1])).toBe(n);
+            expect(MAP[m[2].trim()]).toBe(n);
+        }
+    });
+
+    it('loads step_status.js before step_bar.js', () => {
+        const a = html.indexOf('js/step_status.js');
+        const b = html.indexOf('js/step_bar.js');
+        expect(a).toBeGreaterThan(-1);
+        expect(b).toBeGreaterThan(a);
+    });
+
+    it('gives every HPC preflight check an id', () => {
+        const start = html.indexOf('function evaluateHpcPreflight');
+        const body = html.slice(start, html.indexOf('function updateHpcPreflightPanel', start));
+        for (const id of ['project', 'hpc_partition', 'hpc_time', 'hpc_mem', 'hpc_cpus',
+            'hpc_environment', 'datalad_ssh', 'hpc_dirty', 'hpc_form']) {
+            expect(body).toContain(`id: '${id}'`);
+        }
+    });
+});
