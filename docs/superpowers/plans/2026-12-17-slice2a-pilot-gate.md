@@ -94,7 +94,7 @@
 - Test: `tests/test_gui_cohort_pilot_routes.py`, `tests_js/step_status.test.js`, `tests/test_gui_idle_exit.py`
 
 **Interfaces:**
-- Consumes: Tasks 1-2 (`settings_hash`, `read_marker`, `write_marker`, `pilot_state`, `new_pilot_marker`, `waiver_marker`, `record_verification`, `list_pilot_candidates`, real facts). The existing `_pipeline_completeness_status(cohort_cfg, base_dir)`, `_cohort_jobs`, `extract_runtime_config`, `load_project`.
+- Consumes: Tasks 1-2 (`settings_hash`, `read_marker`, `write_marker`, `pilot_state`, `new_pilot_marker`, `waiver_marker`, `record_verification`, `list_pilot_candidates`, real facts). `real_find_record(subject, started_at, dataset=None)` takes an optional dataset id (Task 2 fix round); the route binds `dataset` = `cohort_cfg["datasets"][0]` so another job's single-subject record can never be taken as the pilot's. The existing `_pipeline_completeness_status(cohort_cfg, base_dir)`, `_cohort_jobs`, `extract_runtime_config`, `load_project`.
 - Produces (all take `project_id`, `pipeline_id`):
   - `GET /cohort/pilot_state` → `{state, subject, detail, waived: bool}`; never 500s (unknown project → `not_run`). **Polled**, so added to `POLLED_ENDPOINTS`.
   - `GET /cohort/pilot_candidates` → the `list_pilot_candidates` dict for the project's `paths.input_dir`, with the pilot list file `<subject_lists_dir>/<dataset>_pilot.txt` (builder confirms the exact filename the script writes under `subj_list_suffix="_pilot"` and pins it in a test).
