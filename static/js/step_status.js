@@ -53,7 +53,7 @@ var CHECK_TABLE = {
     hpc_cpus: { step: 4, fieldId: 'hpc_cpus' },
     hpc_environment: { step: 4, fieldId: 'hpc_environment' },
     hpc_form: { step: 4 },
-    notify_email: { step: 4, fieldId: 'hpc_notify_email', aliases: ['hpc_notify_email'] },
+    notify_email: { step: 4, fieldId: 'notify_email' },
     gpu_feasibility: { step: 4 },
     hpc_dirty: { step: 4, forceNonBlocking: true },
     datalad_compute: { step: 5 },
@@ -81,9 +81,11 @@ var _ALIAS_INDEX = (function () {
 })();
 
 // Badness for same-tier duplicates: red (2) > unknown (1) > ok (0).
+// At equal badness a blocking check outranks a non-blocking one.
 function _badness(c) {
     if (c.unknown) return 1;
-    return c.ok ? 0 : 2;
+    if (c.ok) return 0;
+    return c.blocking ? 3 : 2;
 }
 
 var _stepStatusWarned = {};
@@ -129,8 +131,14 @@ function mergeChecks(sources) {
                 byKey[key] = merged;
                 order.push(key);
             } else if (!!_SERVER_SOURCES[src.source] !== !!_SERVER_SOURCES[prev.from]) {
-                // Different tiers: the server copy wins, even if better.
-                if (_SERVER_SOURCES[src.source]) byKey[key] = merged;
+                // Different tiers: the server copy wins, even if better --
+                // except that a client blocking red is never hidden by a
+                // server ok (unsaved edits; a green must not coexist with a
+                // blocking red).
+                var clientCopy = _SERVER_SOURCES[src.source] ? prev : merged;
+                var clientRed = clientCopy.blocking && !clientCopy.ok && !clientCopy.unknown;
+                if (_SERVER_SOURCES[src.source] && !clientRed) byKey[key] = merged;
+                else if (!_SERVER_SOURCES[src.source] && clientRed && _SERVER_SOURCES[prev.from]) byKey[key] = merged;
             } else if (_badness(merged) > _badness(prev)) {
                 // Same tier: keep the worse so a failure is never hidden.
                 byKey[key] = merged;
@@ -150,6 +158,10 @@ function mergeChecks(sources) {
         var blocking = checks.filter(function (c) { return c.blocking; });
         if (noProject && def.id > 1) {
             state = 'grey';
+        } else if (noProject) {
+            // Step 1 without a good project check: red only if that check failed.
+            var pFailed = projectCheck && !projectCheck.ok && !projectCheck.unknown;
+            state = pFailed ? 'red' : 'grey';
         } else if (blocking.some(function (c) { return !c.ok && !c.unknown; })) {
             state = 'red';
         } else if (!checks.length || failedFeeds[def.id] || blocking.some(function (c) { return c.unknown; })) {

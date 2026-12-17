@@ -174,12 +174,23 @@
       var myGen = ++generation;
       render();
       pending++;
-      return fetchFsOnce(myGen).then(function () { pending--; });
+      // finally: a throw from render() after the await must not leave
+      // pending > 0 (that would stall fs polling forever).
+      return fetchFsOnce(myGen).finally(function () { pending--; });
+    }
+
+    // Call when the active pipeline preset changes: the server-fed steps
+    // belong to the old preset. Greys them now, then refreshes the readiness
+    // panels and the bar; resolves when the bar's own refetch is done.
+    function pipelineChanged() {
+      projectChanged();
+      Object.keys(bar.panels || {}).forEach(function (k) { bar.panels[k].refresh(); });
+      return refresh();
     }
 
     function tick() {
       if (pending > 0 || (typeof document !== 'undefined' && document.hidden)) return;
-      refresh();
+      refresh().catch(function (e) { console.error('step_bar.js: poll failed', e); });
     }
 
     function startPolling(ms) {
@@ -216,7 +227,8 @@
     }
 
     render();
-    return { setServer: setServer, refresh: refresh, refreshClient: refreshClient, projectChanged: projectChanged, jumpToField: jumpToField, startPolling: startPolling, stopPolling: stopPolling };
+    var bar = { setServer: setServer, refresh: refresh, refreshClient: refreshClient, projectChanged: projectChanged, pipelineChanged: pipelineChanged, jumpToField: jumpToField, startPolling: startPolling, stopPolling: stopPolling };
+    return bar;
   }
 
   global.initStepBar = initStepBar;

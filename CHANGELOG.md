@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Run App: step bar with green/red/grey step badges and jump-to-field; `/run_readiness/fs` filesystem readiness endpoint; cohort check that app_name equals the output folder name; Step N headers.
+
 ## v1.1.4
 - Fixed GitHub Actions release job: Added checkout step with full history to enable automatic release note generation.
 

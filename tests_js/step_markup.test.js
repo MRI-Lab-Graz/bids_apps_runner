@@ -50,4 +50,10 @@ describe('Run App step markup', () => {
             expect(body).toContain(`id: '${id}'`);
         }
     });
+    it.each(['.step-pill', '.step-green', '.step-red', '.step-grey', '.step-header-badge'])(
+        'defines %s exactly once in index.html', (sel) => {
+            const esc = sel.replace('.', '\\.');
+            const n = (html.match(new RegExp('(^|[\\s,}])' + esc + '\\s*\\{', 'g')) || []).length;
+            expect(n).toBe(1);
+        });
 });

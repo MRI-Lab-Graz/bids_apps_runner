@@ -263,4 +263,56 @@ describe('step bar', () => {
             bar.stopPolling();
         } finally { vi.useRealTimers(); }
     });
+    it('esc() round-trips a hostile string through title/aria-label/data-field attributes', () => {
+        const nasty = `a"b'c<script>x</script>`;
+        const bar = make({ getClientRunner: () => ({ checks: [ok('project')] }) });
+        // hostile fieldId can only arrive via an unmapped table entry; poke the table
+        CHECK_TABLE.__nasty = { step: 2, fieldId: nasty };
+        _ALIAS_INDEX.__nasty = '__nasty';
+        bar.setServer('serverLocal', { checks: [ok('project'), { id: '__nasty', label: nasty, ok: false, blocking: true, detail: nasty }] });
+        document.querySelector('.step-pill[data-step="2"]').click();
+        const go = document.querySelector('#stepBar .step-goto');
+        expect(go.getAttribute('data-field')).toBe(nasty);
+        expect([...go.attributes].map((a) => a.name).sort()).toEqual(['class', 'data-field', 'type']);
+        expect(document.querySelectorAll('#stepBar script').length).toBe(0);
+        expect(document.querySelector('#stepBar li').textContent).toContain(nasty);
+        delete CHECK_TABLE.__nasty;
+        delete _ALIAS_INDEX.__nasty;
+    });
+
+    it('a throwing client source greys that source only and does not break refresh', async () => {
+        const bar = make({ getClientRunner: () => { throw new Error('boom'); } });
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        bar.setServer('serverLocal', { checks: [ok('project'), ok('container_file')] });
+        await bar.refresh();
+        await flush();
+        expect(err).toHaveBeenCalled();
+        const s = states();
+        expect(s).toHaveLength(5);
+        // clientHpc and serverLocal still fed (step 4 can be green via hpc checks), clientRunner feeds 1-3 -> not green
+        expect(s[2]).toBe('grey');
+        err.mockRestore();
+    });
+
+    it('a render() throw after the fs await does not stall later polls', async () => {
+        vi.useFakeTimers();
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        let calls = 0;
+        const bar = make({ fetchFs: () => { calls++; return Promise.resolve({ ok: true, json: async () => ({ checks: [ok('bids_exists')] }) }); } });
+        const el = document.getElementById('stepBar');
+        const orig = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+        let sets = 0;
+        let thrown = false;
+        // sets 1-2 are the sync renders in refresh(); set 3 is the render after the await
+        Object.defineProperty(el, 'innerHTML', { configurable: true, get() { return orig.get.call(this); }, set(v) { sets++; if (sets === 3) { thrown = true; throw new Error('render boom'); } orig.set.call(this, v); } });
+        bar.startPolling(1000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(thrown).toBe(true);
+        const before = calls;
+        await vi.advanceTimersByTimeAsync(1000);
+        bar.stopPolling();
+        vi.useRealTimers();
+        err.mockRestore();
+        expect(calls).toBeGreaterThan(before);
+    });
 });

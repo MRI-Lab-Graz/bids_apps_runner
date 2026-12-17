@@ -34,4 +34,31 @@ describe('step bar end-to-end at module level', () => {
         expect(document.querySelector('.step-pill:last-of-type, .step-pill[data-step="5"]').className).toContain('step-grey');
         expect(bar.jumpToField('bids_folder')).toBe(true);
     });
+    it('a pipeline switch greys the server-fed steps, then recovers after the panels refresh', async () => {
+        document.body.innerHTML = '<div id="stepBar"></div>';
+        const c = (id, ok) => ({ id, label: id, ok, blocking: true });
+        let pipeline = 'a';
+        const bar = initStepBar({
+            containerId: 'stepBar',
+            getClientRunner: () => ({ checks: [c('project', true)] }),
+            getClientHpc: () => ({ checks: [c('project', true)] }),
+            getParams: () => ({ project_id: 'p', pipeline_id: pipeline }),
+            fetchFs: async () => ({ ok: true, json: async () => ({ checks: [c('bids_exists', true)] }) }),
+        });
+        const panel = { refresh: () => setTimeout(() => bar.setServer('serverLocal', { checks: [c('container_file', true)] }, { project_id: 'p', pipeline_id: pipeline }), 0) };
+        const cohort = { refresh: () => setTimeout(() => bar.setServer('serverCohort', { checks: [c('datalad_compute', true)] }, { project_id: 'p', pipeline_id: pipeline }), 0) };
+        bar.panels = { local: panel, cohort };
+        bar.setServer('serverLocal', { checks: [c('container_file', true)] });
+        bar.setServer('serverCohort', { checks: [c('datalad_compute', true)] });
+        bar.refresh();
+        await new Promise((r) => setTimeout(r, 0));
+        const st = () => [...document.querySelectorAll('.step-pill')].map((p) => p.className.match(/step-(green|red|grey)/)[1]);
+        expect(st()[4]).toBe('green');
+        pipeline = 'b';
+        const done = bar.pipelineChanged();   // what switchActivePipelineById calls
+        expect(st()[4]).toBe('grey');         // old preset's server data is gone immediately
+        await done;
+        await new Promise((r) => setTimeout(r, 5));   // panels answer asynchronously
+        expect([st()[0], st()[1], st()[4]]).toEqual(['green', 'green', 'green']);   // panels + fs refetch recovered
+    });
 });

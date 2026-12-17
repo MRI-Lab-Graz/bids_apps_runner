@@ -379,6 +379,8 @@ async function switchActivePipelineById(pipelineId, options = {}) {
         selectEl.value = currentPipelineId;
     }
     await applyPipelineEntryToRunnerForm(currentProjectPipelines[currentPipelineId], { markDirty });
+    // Server-fed step badges belong to the previous preset: grey, then refresh.
+    if (window.stepBar && window.stepBar.pipelineChanged) window.stepBar.pipelineChanged().catch((e) => console.error('step bar refresh failed', e));
 }
 
 async function switchActivePipelineFromRunner() {
@@ -1006,7 +1008,7 @@ function _persistActivePipelineOptionHelpCache(cache) {
 }
 
 // Opens the "App-Specific Arguments" accordion item without closing
-// whichever section the user is currently in (e.g. "1. Container &
+// whichever section the user is currently in (e.g. "Step 2 · Container &
 // Tools", where the "Load Options" button lives) -- deliberately
 // does not go through initializeRunnerMainAccordion()'s closure-local
 // openItem(), which closes every other section as a side effect and

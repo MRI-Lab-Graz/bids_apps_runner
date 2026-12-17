@@ -180,7 +180,9 @@ in step 5 stays disabled until the pilot is done and not stale.
   and the `blocking` flags from the current code (keep each check's existing
   `blocking`). On overlap between a client and a server check, the server
   result wins; the client check stays only for instant feedback while typing
-  and may never turn a step green on its own.
+  and may never turn a step green on its own. Exception: a client check that
+  is blocking and red is kept over a server ok, so a green badge never
+  coexists with a blocking red (e.g. an unsaved edit the server cannot see).
 - Step 5 substeps: a red substep makes step 5 red; "Status" has no green, it
   is a live view and is shown without a badge.
 - Off-SLURM hosts: steps 1-4 and their badges show as on the cluster, with

@@ -119,9 +119,9 @@ describe('mergeChecks', () => {
         expect(step(r, 2).state).toBe('grey');
     });
 
-    it('server ok copy overriding a client red copy goes green', () => {
+    it('server ok copy overriding a NON-blocking client red copy goes green', () => {
         const r = mergeChecks([
-            src('clientRunner', [ok('project'), bad('bids')]),
+            src('clientRunner', [ok('project'), bad('bids', { blocking: false })]),
             src('serverLocal', [ok('project'), ok('bids_folder')]),
         ]);
         expect(step(r, 2).state).toBe('green');
@@ -154,5 +154,58 @@ describe('mergeChecks', () => {
     it('project check unknown => steps 2-5 grey', () => {
         const r = mergeChecks([src('clientRunner', [ok('project', { pending: true }), ok('bids')])]);
         [1, 2, 3, 4, 5].forEach((n) => expect(step(r, n).state).toBe('grey'));
+    });
+    it('client blocking red + server ok => step stays red (green may never coexist with a blocking red)', () => {
+        const r = mergeChecks([
+            src('clientRunner', [ok('project'), bad('bids')]),
+            src('serverLocal', [ok('project'), ok('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('red');
+        expect(step(r, 2).checks[0].from).toBe('clientRunner');
+    });
+
+    it('client unknown/pending + server ok => server wins', () => {
+        const r = mergeChecks([
+            src('clientRunner', [ok('project'), ok('bids', { pending: true })]),
+            src('serverLocal', [ok('project'), ok('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('green');
+    });
+
+    it('client ok + server red => red', () => {
+        const r = mergeChecks([
+            src('clientRunner', [ok('project'), ok('bids')]),
+            src('serverLocal', [ok('project'), bad('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('red');
+    });
+
+    it('notify_email points at the runner field #notify_email', () => {
+        const r = mergeChecks([src('serverLocal', [ok('project'), bad('notify_email')])]);
+        expect(step(r, 4).checks[0].fieldId).toBe('notify_email');
+    });
+
+    it('same-tier tie at equal badness: blocking red beats non-blocking red', () => {
+        const r = mergeChecks([src('serverLocal', [
+            ok('project'),
+            bad('bids_folder', { blocking: false }),
+            bad('bids_folder'),
+        ])]);
+        expect(step(r, 2).state).toBe('red');
+        const r2 = mergeChecks([src('serverLocal', [
+            ok('project'),
+            bad('bids_folder'),
+            bad('bids_folder', { blocking: false }),
+        ])]);
+        expect(step(r2, 2).state).toBe('red');
+    });
+
+    it('step 1 is never green without a project check, even if pipeline is ok', () => {
+        const r = mergeChecks([src('clientRunner', [ok('pipeline')])]);
+        expect(step(r, 1).state).toBe('grey');
+        const r2 = mergeChecks([src('clientRunner', [bad('project'), ok('pipeline')])]);
+        expect(step(r2, 1).state).toBe('red');
+        const r3 = mergeChecks([src('clientRunner', [ok('project', { pending: true }), ok('pipeline')])]);
+        expect(step(r3, 1).state).toBe('grey');
     });
 });

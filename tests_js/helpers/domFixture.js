@@ -1,4 +1,4 @@
-// Minimal stand-in for the real "5. Execution Parameters" section of
+// Minimal stand-in for the real "Step 4 · Execution Parameters" section of
 // templates/index.html -- just the element ids/classes
 // syncActivePipelineFromForm() (pipeline_form_sync.js) actually reads.
 export function executionParamsFixtureHtml() {
