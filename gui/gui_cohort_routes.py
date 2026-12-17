@@ -406,7 +406,7 @@ def register_cohort_routes(
             "id": "pilot_done", "label": "Pilot done for this config",
             "ok": passed, "blocking": True,
             "detail": "OK." if passed else _pilot_refusal_detail(st),
-            "failNote": "Run the pilot on one subject (step 5), or waive it.",
+            "failNote": "OK." if passed else _pilot_refusal_detail(st),
         })
         return cohort_cfg, checks
 
@@ -501,7 +501,7 @@ def register_cohort_routes(
         subject = st["subject"]
         res = _pipeline_completeness_status(cohort_cfg, base_dir)
         if res.get("error") or not res.get("supported", True):
-            ok, detail = False, res.get("error") or "No output checker available."
+            return jsonify({"error": res.get("error") or "No output checker available."}), 502
         else:
             pat = re.compile(r"(?<![A-Za-z0-9])" + re.escape(subject) + r"(?![A-Za-z0-9])")
             hits = [m for m in res.get("missing_items") or [] if pat.search(str(m))]
@@ -774,6 +774,17 @@ def register_cohort_routes(
                 cmd, time="2-00:00:00", mem="8G", cpus=2
             )
 
+        write_pilot = command == "submit" and pilot and bool(pilot_subject) and not dry_run
+        if write_pilot:
+            try:
+                pilot_marker.write_marker(
+                    project_id, pipeline_id or "default",
+                    pilot_marker.new_pilot_marker(
+                        pilot_subject, _current_hash(project_id, pipeline_id),
+                        job_id, datetime.now()))
+            except OSError as exc:
+                return jsonify({"error": f"Could not write pilot marker: {exc}"}), 500
+
         with _cohort_jobs_lock:
             _cohort_jobs[job_id] = {
                 "id": job_id,
@@ -788,25 +799,22 @@ def register_cohort_routes(
                 "finished_at": None,
             }
 
-        if command == "submit" and pilot and pilot_subject and not dry_run:
-            pilot_marker.write_marker(
-                project_id, pipeline_id or "default",
-                pilot_marker.new_pilot_marker(
-                    pilot_subject, _current_hash(project_id, pipeline_id),
-                    job_id, datetime.now()))
-
         threading.Thread(
             target=_run_cohort_async, args=(job_id, cmd, log_file), daemon=True
         ).start()
 
-        return jsonify(
-            {
-                "job_id": job_id,
-                "status": "starting",
-                "log_file": str(log_file),
-                "config_path": str(generated_config_path),
-            }
-        )
+        resp = {
+            "job_id": job_id,
+            "status": "starting",
+            "log_file": str(log_file),
+            "config_path": str(generated_config_path),
+        }
+        if command == "submit" and pilot and not dry_run:
+            resp["pilot_marker"] = write_pilot
+            if not write_pilot:
+                resp["warning"] = ("Pilot launched without a chosen subject; it cannot "
+                                   "satisfy the pilot gate. Choose a pilot subject.")
+        return jsonify(resp)
 
     @app.route("/cohort/job_status", methods=["GET"])
     def cohort_job_status():

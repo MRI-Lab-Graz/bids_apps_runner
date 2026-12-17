@@ -165,12 +165,19 @@ def test_verify_fails_when_subject_missing(client, proj, monkeypatch):
     assert pm.read_marker(proj["id"], "default")["verified"]["ok"] is False
 
 
-def test_verify_unsupported_checker_records_failure(client, proj, monkeypatch):
+def test_verify_infrastructure_error_is_502_and_marker_untouched(client, proj, monkeypatch):
     _marker(proj)
     _facts_ok(monkeypatch)
+    before = pm.read_marker(proj["id"], "default")
     _completeness(monkeypatch, supported=False, error="no checker for app")
-    d = _verify(client, proj).get_json()
-    assert d["state"] == "failed" and "no checker" in d["detail"]
+    r = _verify(client, proj)
+    assert r.status_code == 502 and "no checker" in r.get_json()["error"]
+    assert pm.read_marker(proj["id"], "default") == before
+    assert _state(client, proj)["state"] == "needs_verify"
+    # retry succeeds
+    _completeness(monkeypatch)
+    r = _verify(client, proj)
+    assert r.status_code == 200 and r.get_json()["state"] == "done"
 
 
 def test_verify_refused_unless_needs_verify(client, proj, monkeypatch):
@@ -248,3 +255,40 @@ def test_readiness_has_pilot_done(client, proj):
 
 def test_pilot_state_is_polled():
     assert "/cohort/pilot_state" in prism_app_runner.POLLED_ENDPOINTS
+
+
+@pytest.mark.parametrize("setup,state", [
+    (None, "not_run"), ("stale", "stale"), ("running", "running"),
+    ("needs_verify", "needs_verify"), ("failed", "failed")])
+def test_readiness_failnote_is_state_specific(client, proj, monkeypatch, setup, state):
+    if setup == "stale":
+        _marker(proj, hash="old")
+    elif setup:
+        _marker(proj)
+        _facts_ok(monkeypatch, sacct="RUNNING" if setup == "running" else
+                  "FAILED" if setup == "failed" else "COMPLETED")
+    checks = client.get(f"/cohort/readiness?{_q(proj)}").get_json()["checks"]
+    c = {x["id"]: x for x in checks}["pilot_done"]
+    assert _state(client, proj)["state"] == state
+    assert c["failNote"] == c["detail"] and c["detail"] != "OK."
+    if state == "needs_verify":
+        assert "verify" in c["failNote"]
+
+
+def test_marker_write_failure_registers_no_job(client, proj, launched, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(pm, "write_marker", boom)
+    before = set(cohort._cohort_jobs)
+    r = _run(client, proj, pilot=True, pilot_subject="sub-01")
+    assert r.status_code == 500 and "disk full" in r.get_json()["error"]
+    assert set(cohort._cohort_jobs) == before and not launched
+
+
+def test_pilot_response_reports_marker(client, proj, launched):
+    d = _run(client, proj, pilot=True, pilot_subject="sub-01").get_json()
+    assert d["pilot_marker"] is True and "warning" not in d
+    d = _run(client, proj, pilot=True).get_json()
+    assert d["pilot_marker"] is False
+    assert d["warning"] == ("Pilot launched without a chosen subject; it cannot satisfy "
+                            "the pilot gate. Choose a pilot subject.")
