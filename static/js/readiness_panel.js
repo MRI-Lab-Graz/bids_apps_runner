@@ -21,6 +21,8 @@
  *     apiUrl: '/local_run_readiness',
  *     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
  *     onReady: (ready) => { submitBtn.disabled = !ready; },
+ *     onData: ({ready, checks}) => {},  // optional, after a successful render
+ *     onError: () => {},                // optional, on HTTP/network failure
  *   });
  *   panel.refresh();               // call after save/project-load/etc.
  *   panel.startPolling(15000);     // optional: keep it fresh on its own
@@ -84,7 +86,7 @@
     `;
   }
 
-  function initReadinessPanel({ containerId, apiUrl, getParams, onReady }) {
+  function initReadinessPanel({ containerId, apiUrl, getParams, onReady, onData, onError }) {
     const container = document.getElementById(containerId);
     if (!container) {
       console.warn(`readiness_panel.js: no element with id "${containerId}"`);
@@ -115,14 +117,17 @@
         if (myGeneration !== generation) return; // a newer refresh() superseded this one
         if (!resp.ok) {
           _render(container, { error: data.error || `HTTP ${resp.status}` });
+          if (typeof onError === 'function') onError();
           if (typeof onReady === 'function') onReady(false);
           return;
         }
         _render(container, { ready: !!data.ready, checks: data.checks || [] });
         if (typeof onReady === 'function') onReady(!!data.ready);
+        if (typeof onData === 'function') onData({ ready: !!data.ready, checks: data.checks || [] });
       } catch (e) {
         if (myGeneration !== generation) return;
         _render(container, { error: e.message || String(e) });
+        if (typeof onError === 'function') onError();
         if (typeof onReady === 'function') onReady(false);
       }
     }

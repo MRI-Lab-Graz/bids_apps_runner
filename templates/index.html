@@ -2,6 +2,11 @@
 
 {% block styles %}
     <style>
+        .step-pills { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; margin-bottom:.5rem; }
+        .step-pill { border:1px solid transparent; border-radius:1rem; padding:.15rem .7rem; font-size:.85rem; color:#fff; }
+        .step-pill.selected { outline:2px solid #0d6efd; }
+        .step-green { background:#1f8b5c; } .step-red { background:#c0392b; } .step-grey { background:#6c757d; }
+        .step-header-badge { margin-left:.6rem; padding:0 .5rem; border-radius:.75rem; font-size:.7rem; color:#fff; vertical-align:middle; }
         :root {
             --primary-color: var(--studio-brand-primary);
             --accent-color: var(--studio-icon-primary);
@@ -2548,6 +2553,7 @@
                         ? 'Run using the latest saved project config.'
                         : 'Fix preflight checks before running cached config.');
             }
+            if (window.stepBar) window.stepBar.refreshClient();
         }
 
         function scheduleRunnerPreflightRefresh() {
@@ -2626,6 +2632,7 @@
 
         function setProjectLoadInProgress(isLoading) {
             projectLoadInProgress = !!isLoading;
+            if (!isLoading && window.stepBar) window.stepBar.refresh();
             updateLoadedProjectSummary();
         }
 
@@ -4781,11 +4788,27 @@
             // periodically thereafter. getParams reads lastProjectId/
             // currentPipelineId via closure since those are let-scoped to
             // this inline script and not visible to the separate file.
+            // Step bar (static/js/step_bar.js): fed by the two readiness
+            // panels below via onData/onError; fs checks polled by the bar.
+            if (typeof initStepBar === 'function') {
+                window.stepBar = initStepBar({
+                    containerId: 'stepBar',
+                    getClientRunner: evaluateRunnerPreflight,
+                    getClientHpc: evaluateHpcPreflight,
+                    getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
+                    fetchFs: (p) => fetch('/run_readiness/fs?' + new URLSearchParams(
+                        Object.fromEntries(Object.entries(p).filter(([, v]) => v))).toString()),
+                });
+                window.stepBar.refresh();
+                window.stepBar.startPolling(20000);
+            }
             if (typeof initReadinessPanel === 'function') {
                 const localReadiness = initReadinessPanel({
                     containerId: 'localReadinessPanel',
                     apiUrl: '/local_run_readiness',
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
+                    onData: (d) => window.stepBar && window.stepBar.setServer('serverLocal', d),
+                    onError: () => window.stepBar && window.stepBar.setServer('serverLocal', null),
                 });
                 localReadiness.refresh();
                 localReadiness.startPolling(20000);
@@ -4798,6 +4821,8 @@
                         pipeline_id: currentPipelineId,
                         max_concurrent: document.getElementById('cohort_max_concurrent')?.value,
                     }),
+                    onData: (d) => window.stepBar && window.stepBar.setServer('serverCohort', d),
+                    onError: () => window.stepBar && window.stepBar.setServer('serverCohort', null),
                 });
                 cohortReadiness.refresh();
                 cohortReadiness.startPolling(20000);
@@ -5034,6 +5059,7 @@
                     ? 'Preview generated SLURM script.'
                     : 'Fix HPC preflight checks before previewing script.';
             }
+            if (window.stepBar) window.stepBar.refreshClient();
         }
 
         // ── TemplateFlow download panel ──────────────────────────────────────

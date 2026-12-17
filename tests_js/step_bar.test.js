@@ -1,0 +1,172 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { loadScript } from './helpers/loadScript.js';
+
+loadScript('step_status.js');
+loadScript('step_bar.js');
+
+const FIXTURE = `
+<div id="stepBar"></div>
+<div id="acc">
+  <section class="main-accordion-item">
+    <div class="section-header main-accordion-header" data-step="1" aria-expanded="false">Step 1 · Project &amp; preset</div>
+    <div class="main-accordion-body"></div>
+  </section>
+  <section class="main-accordion-item">
+    <div class="section-header main-accordion-header" data-step="2" aria-expanded="false">Step 2 · Data</div>
+    <div class="main-accordion-body"><input id="bids_folder"></div>
+  </section>
+  <section class="main-accordion-item">
+    <div class="section-header main-accordion-header" data-step="4" aria-expanded="false">Step 4 · Resources</div>
+    <div class="main-accordion-body"><div id="hpcRunPanel" style="display:none"><input id="hpc_mem"></div></div>
+  </section>
+</div>`;
+
+const ok = (id, extra = {}) => ({ id, label: id, ok: true, blocking: true, ...extra });
+const bad = (id, extra = {}) => ({ id, label: 'Label ' + id, ok: false, blocking: true, ...extra });
+
+function make(over = {}) {
+    const opts = {
+        containerId: 'stepBar',
+        getClientRunner: () => ({ checks: [ok('project'), ok('pipeline'), ok('bids'), ok('output'), ok('container'), ok('options'), ok('fs_license')] }),
+        getClientHpc: () => ({ checks: [ok('project'), ok('hpc_partition'), ok('hpc_time'), ok('hpc_mem'), ok('hpc_cpus'), ok('hpc_environment'), ok('datalad_ssh'), ok('hpc_dirty'), ok('hpc_form')] }),
+        getParams: () => ({ project_id: 'p', pipeline_id: 'a' }),
+        fetchFs: () => Promise.resolve({ ok: true, json: async () => ({ ready: true, checks: [ok('bids_exists')] }) }),
+        ...over,
+    };
+    return initStepBar(opts);
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const states = () => [...document.querySelectorAll('#stepBar .step-pill')].map((p) => p.className.match(/step-(green|red|grey)/)[1]);
+
+beforeEach(() => { document.body.innerHTML = FIXTURE; });
+
+describe('step bar', () => {
+    it('renders five pills, all grey before any server source loads', () => {
+        const bar = make();
+        bar.refresh();
+        expect(states()).toEqual(['grey', 'grey', 'grey', 'grey', 'grey']);
+        const p = document.querySelector('.step-pill');
+        expect(p.getAttribute('aria-label')).toMatch(/grey/);
+        expect(p.title).toBe('Project & preset');
+    });
+
+    it('renders state classes from merged checks', async () => {
+        const bar = make();
+        bar.setServer('serverLocal', { ready: true, checks: [ok('container_file')] });
+        bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] });
+        bar.refresh(); await flush();
+        expect(states()).toEqual(['green', 'green', 'green', 'green', 'green']);
+        bar.setServer('serverLocal', { ready: false, checks: [bad('container_file')] });
+        expect(states()[1]).toBe('red');
+    });
+
+    it('fetchFs rejection => data step grey, never green', async () => {
+        const bar = make({ fetchFs: () => Promise.reject(new Error('boom')) });
+        bar.setServer('serverLocal', { ready: true, checks: [] });
+        bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] });
+        bar.refresh(); await flush();
+        expect(states()[1]).toBe('grey');
+    });
+
+    it('non-OK fs response => data step grey', async () => {
+        const bar = make({ fetchFs: () => Promise.resolve({ ok: false, json: async () => ({}) }) });
+        bar.setServer('serverLocal', { ready: true, checks: [] });
+        bar.setServer('serverCohort', { ready: true, checks: [] });
+        bar.refresh(); await flush();
+        expect(states()[1]).toBe('grey');
+    });
+
+    it('ignores a late fs response from an older refresh', async () => {
+        const resolvers = [];
+        const bar = make({ fetchFs: () => new Promise((r) => resolvers.push(r)) });
+        bar.setServer('serverLocal', { ready: true, checks: [] });
+        bar.setServer('serverCohort', { ready: true, checks: [] });
+        bar.refresh(); bar.refresh();
+        const resp = (c) => ({ ok: true, json: async () => ({ ready: true, checks: [c] }) });
+        resolvers[1](resp(ok('bids_exists')));
+        await flush();
+        expect(states()[1]).toBe('green');
+        resolvers[0](resp(bad('bids_exists')));
+        await flush();
+        expect(states()[1]).toBe('green');
+    });
+
+    it('setServer(source, null) greys the steps that source feeds', () => {
+        const bar = make();
+        bar.setServer('serverLocal', { ready: true, checks: [] });
+        bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] });
+        bar.setServer('serverCohort', null);
+        expect(states()[4]).toBe('grey');
+    });
+
+    it('unknown fs check renders grey', async () => {
+        const bar = make({ fetchFs: () => Promise.resolve({ ok: true, json: async () => ({ ready: false, checks: [{ ...bad('bids_exists'), state: 'unknown' }] }) }) });
+        bar.setServer('serverLocal', { ready: true, checks: [] });
+        bar.setServer('serverCohort', { ready: true, checks: [] });
+        bar.refresh(); await flush();
+        expect(states()[1]).toBe('grey');
+    });
+
+    it('section-header badges mirror step state and are replaced, not appended', async () => {
+        const bar = make();
+        bar.setServer('serverLocal', { ready: true, checks: [bad('container_file')] });
+        bar.setServer('serverCohort', { ready: true, checks: [] });
+        bar.refresh(); await flush(); bar.refresh(); await flush();
+        const h2 = document.querySelector('.section-header[data-step="2"]');
+        expect(h2.querySelectorAll('.step-header-badge')).toHaveLength(1);
+        expect(h2.querySelector('.step-header-badge').className).toContain('step-red');
+        const h1 = document.querySelector('.section-header[data-step="1"]');
+        expect(h1.querySelector('.step-header-badge').className).toContain('step-green');
+    });
+
+    it('clicking the badge still toggles the accordion (no stopPropagation)', () => {
+        const bar = make();
+        bar.refresh();
+        const h = document.querySelector('.section-header[data-step="1"]');
+        const spy = vi.fn();
+        h.addEventListener('click', spy);
+        h.querySelector('.step-header-badge').click();
+        expect(spy).toHaveBeenCalled();
+    });
+
+    it('detail list lists failing checks with a go-to-field button', async () => {
+        const bar = make();
+        bar.setServer('serverLocal', { ready: true, checks: [bad('container_file')] });
+        bar.setServer('serverCohort', { ready: true, checks: [] });
+        bar.refresh(); await flush();
+        document.querySelectorAll('.step-pill')[1].click();
+        const btn = document.querySelector('#stepBar .step-goto');
+        expect(btn).not.toBeNull();
+    });
+
+    it('refreshClient re-reads client sources without fetching fs', () => {
+        const fetchFs = vi.fn(() => new Promise(() => {}));
+        let runner = [ok('project'), ok('pipeline')];
+        const bar = make({ fetchFs, getClientRunner: () => ({ checks: runner }) });
+        bar.refreshClient();
+        expect(fetchFs).not.toHaveBeenCalled();
+        expect(document.querySelectorAll('.step-pill')).toHaveLength(5);
+    });
+
+    it('Recheck button calls fetchFs again', async () => {
+        const fetchFs = vi.fn(() => Promise.resolve({ ok: true, json: async () => ({ ready: true, checks: [] }) }));
+        const bar = make({ fetchFs });
+        bar.refresh(); await flush();
+        document.querySelector('#stepBar .step-recheck').click();
+        expect(fetchFs).toHaveBeenCalledTimes(2);
+    });
+
+    it('jumpToField opens the closed accordion item and returns true; unknown id false', () => {
+        const bar = make();
+        expect(bar.jumpToField('bids_folder')).toBe(true);
+        const item = document.getElementById('bids_folder').closest('.main-accordion-item');
+        expect(item.classList.contains('is-open')).toBe(true);
+        expect(item.querySelector('.main-accordion-header').getAttribute('aria-expanded')).toBe('true');
+        expect(bar.jumpToField('nope')).toBe(false);
+    });
+
+    it('jumpToField returns false for a field inside a hidden panel', () => {
+        const bar = make();
+        expect(bar.jumpToField('hpc_mem')).toBe(false);
+    });
+});
