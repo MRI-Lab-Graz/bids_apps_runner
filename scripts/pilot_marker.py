@@ -4,7 +4,11 @@ import hashlib
 import json
 import os
 import re
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Callable
 
 from job_record import records_root
 
@@ -73,3 +77,106 @@ def list_pilot_candidates(input_dir: str, pilot_list_file: str | None = None) ->
     return {"subjects": subjects,
             "single_session": [s["id"] for s in subjects if s["sessions"] < 2],
             "existing_pilot": existing or None}
+
+
+# ---- state machine ----
+_ISO = {"timespec": "seconds"}  # same timestamp format as job_record
+_PENDING = frozenset({"PENDING", "RUNNING", "CONFIGURING", "COMPLETING",
+                      "REQUEUED", "RESIZING", "SUSPENDED", ""})
+SUBMIT_WINDOW = timedelta(hours=1)
+
+
+@dataclass
+class PilotFacts:
+    find_record: Callable[[str, str], dict | None]
+    sacct_state: Callable[[str], str]
+    in_head: Callable[[str, str], bool]
+    launch_status: Callable[[], str | None]
+    now: Callable[[], datetime]
+
+
+def new_pilot_marker(subject, current_hash, launch_job_id, now) -> dict:
+    return {"subject": subject, "hash": current_hash, "launch_job_id": launch_job_id,
+            "started_at": now.isoformat(**_ISO)}
+
+
+def waiver_marker(current_hash, now) -> dict:
+    return {"waived": True, "hash": current_hash, "started_at": now.isoformat(**_ISO)}
+
+
+def record_verification(project_id, pipeline_id, ok, detail, root=None) -> None:
+    marker = read_marker(project_id, pipeline_id, root) or {}
+    marker["verified"] = {"ok": ok, "detail": detail,
+                          "at": datetime.now().isoformat(**_ISO)}
+    write_marker(project_id, pipeline_id, marker, root)
+
+
+def pilot_state(marker, current_hash, output_dir, facts) -> dict:
+    subject = (marker or {}).get("subject")
+
+    def out(state, detail=""):
+        return {"state": state, "subject": subject, "detail": detail}
+
+    if not marker:
+        return out("not_run")
+    if marker.get("hash") != current_hash:
+        return out("stale", "Settings changed since the pilot")
+    if marker.get("waived"):
+        return out("waived")
+    if facts.launch_status() == "failed":
+        return out("failed", "launch failed")
+    started = marker["started_at"]
+    rec = facts.find_record(subject, started)
+    if rec is None:
+        if facts.now() - datetime.fromisoformat(started) < SUBMIT_WINDOW:
+            return out("running", "submitting")
+        return out("failed", "no job record found")
+    state = facts.sacct_state(str(rec.get("finish_id")))
+    if state in _PENDING:
+        return out("running", state or "finish job state unknown")
+    if state != "COMPLETED":
+        return out("failed", f"finish job {state}")
+    if not facts.in_head(output_dir, subject):
+        return out("failed", f"finish job completed but {subject} is not in the dataset HEAD")
+    verified = marker.get("verified")
+    if not verified:
+        return out("needs_verify")
+    if verified.get("ok") is True:
+        return out("done")
+    return out("failed", verified.get("detail", ""))
+
+
+def real_find_record(subject, started_at, root=None) -> dict | None:
+    best = None
+    for d in sorted(Path(root or records_root()).glob("*/record.json")):
+        try:
+            rec = json.loads(d.read_text())
+            subs = (d.parent / "subjects.txt").read_text().split("\n")
+        except (OSError, ValueError):
+            continue
+        if [x.strip() for x in subs if x.strip()] != [subject]:
+            continue
+        sub = rec.get("submitted", "")
+        if sub >= started_at and (best is None or sub >= best["submitted"]):
+            best = rec
+    return best
+
+
+def real_sacct_state(job_id) -> str:
+    try:
+        r = subprocess.run(["sacct", "-j", str(job_id), "-X", "-n", "-P", "-o", "State"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    toks = r.stdout.split()
+    return toks[0].rstrip("+") if toks else ""
+
+
+def real_in_head(output_dir, subject) -> bool:
+    try:
+        r = subprocess.run(["git", "-C", str(output_dir), "ls-tree", "--name-only",
+                            "HEAD", f"{subject}/"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and bool(r.stdout.strip())

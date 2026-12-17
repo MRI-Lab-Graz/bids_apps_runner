@@ -104,3 +104,144 @@ def test_candidates_pilot_list(tmp_path):
 def test_candidates_missing_dir(tmp_path):
     assert pm.list_pilot_candidates(str(tmp_path / "nope")) == {
         "subjects": [], "single_session": [], "existing_pilot": None}
+
+
+# ---- state machine ----
+import json
+import subprocess
+from datetime import datetime, timedelta
+
+NOW = datetime(2026, 12, 17, 12, 0, 0)
+
+
+def _facts(record=None, sacct="COMPLETED", in_head=True, launch=None, now=NOW, calls=None):
+    def find(subject, started_at):
+        if calls is not None:
+            calls.append((subject, started_at))
+        return record
+    return pm.PilotFacts(find_record=find, sacct_state=lambda j: sacct,
+                         in_head=lambda o, s: in_head, launch_status=lambda: launch,
+                         now=lambda: now)
+
+
+def _marker(**kw):
+    m = pm.new_pilot_marker("sub-01", "H", "42", NOW - timedelta(minutes=5))
+    m.update(kw)
+    return m
+
+
+REC = {"finish_id": "7", "array_id": "6"}
+
+
+def _state(marker, facts, h="H"):
+    return pm.pilot_state(marker, h, "/out", facts)
+
+
+def test_no_marker_not_run():
+    assert _state(None, _facts())["state"] == "not_run"
+
+
+def test_stale_including_waived():
+    r = _state(_marker(), _facts(record=REC), h="other")
+    assert r["state"] == "stale" and r["detail"] == "Settings changed since the pilot"
+    assert _state(pm.waiver_marker("H", NOW), _facts(), h="other")["state"] == "stale"
+
+
+def test_waived():
+    assert _state(pm.waiver_marker("H", NOW), _facts())["state"] == "waived"
+
+
+def test_launch_failed():
+    assert _state(_marker(), _facts(launch="failed", record=REC))["state"] == "failed"
+
+
+def test_no_record_recent_is_running_old_is_failed():
+    r = _state(_marker(), _facts())
+    assert r["state"] == "running" and "submitting" in r["detail"]
+    old = pm.new_pilot_marker("sub-01", "H", "42", NOW - timedelta(hours=2))
+    r = _state(old, _facts())
+    assert r["state"] == "failed" and r["detail"] == "no job record found"
+
+
+def test_pending_states_and_empty_are_running():
+    for s in ("PENDING", "RUNNING", "CONFIGURING", "COMPLETING", "REQUEUED",
+              "RESIZING", "SUSPENDED", ""):
+        assert _state(_marker(), _facts(record=REC, sacct=s))["state"] == "running"
+
+
+def test_other_state_failed_names_state():
+    r = _state(_marker(), _facts(record=REC, sacct="CANCELLED"))
+    assert r["state"] == "failed" and "CANCELLED" in r["detail"]
+
+
+def test_completed_not_in_head():
+    r = _state(_marker(), _facts(record=REC, in_head=False))
+    assert r["state"] == "failed"
+    assert r["detail"] == "finish job completed but sub-01 is not in the dataset HEAD"
+
+
+def test_verified_variants():
+    f = _facts(record=REC)
+    assert _state(_marker(), f)["state"] == "needs_verify"
+    assert _state(_marker(verified={"ok": True, "detail": "", "at": "x"}), f)["state"] == "done"
+    r = _state(_marker(verified={"ok": False, "detail": "bad bold", "at": "x"}), f)
+    assert r["state"] == "failed" and r["detail"] == "bad bold"
+
+
+def test_repilot_passes_new_started_at():
+    calls = []
+    m = pm.new_pilot_marker("sub-02", "H", "43", NOW)
+    _state(m, _facts(record=REC, calls=calls))
+    assert calls == [("sub-02", NOW.isoformat(timespec="seconds"))]
+
+
+def test_record_verification_persists(tmp_path):
+    pm.write_marker("p", "fmriprep", _marker(), root=tmp_path)
+    pm.record_verification("p", "fmriprep", True, "ok", root=tmp_path)
+    v = pm.read_marker("p", "fmriprep", tmp_path)["verified"]
+    assert v["ok"] is True and v["detail"] == "ok" and v["at"]
+    pm.record_verification("p", "fmriprep", False, "bad", root=tmp_path)
+    assert pm.read_marker("p", "fmriprep", tmp_path)["verified"]["ok"] is False
+
+
+def test_real_find_record_newest_match(tmp_path):
+    def mk(aid, subs, sub):
+        d = tmp_path / aid
+        d.mkdir()
+        (d / "subjects.txt").write_text(subs)
+        (d / "record.json").write_text(json.dumps({"array_id": aid, "submitted": sub}))
+    mk("1", "sub-01\n", "2026-12-17T10:00:00")  # older than start
+    mk("2", "sub-01\n", "2026-12-17T12:01:00")
+    mk("3", "sub-01\n", "2026-12-17T12:05:00")
+    mk("4", "sub-01\nsub-02\n", "2026-12-17T12:06:00")  # not exactly the subject
+    (tmp_path / "5").mkdir()  # interrupted write
+    r = pm.real_find_record("sub-01", "2026-12-17T12:00:00", root=tmp_path)
+    assert r["array_id"] == "3"
+    assert pm.real_find_record("sub-09", "2026-12-17T12:00:00", root=tmp_path) is None
+
+
+def test_real_sacct_state(monkeypatch):
+    def fake(out):
+        return lambda *a, **k: subprocess.CompletedProcess(a, 0, out, "")
+    for out, want in (("COMPLETED\n", "COMPLETED"), ("CANCELLED by 123\n", "CANCELLED"),
+                      ("RUNNING+\n", "RUNNING"), ("", "")):
+        monkeypatch.setattr(pm.subprocess, "run", fake(out))
+        assert pm.real_sacct_state("1") == want
+
+    def boom(*a, **k):
+        raise OSError("no sacct")
+    monkeypatch.setattr(pm.subprocess, "run", boom)
+    assert pm.real_sacct_state("1") == ""
+
+
+def test_real_in_head(tmp_path):
+    g = ["git", "-C", str(tmp_path)]
+    subprocess.run(g + ["init", "-q"], check=True)
+    (tmp_path / "sub-01").mkdir()
+    (tmp_path / "sub-01" / "f.txt").write_text("x")
+    subprocess.run(g + ["add", "."], check=True)
+    subprocess.run(g + ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "m"],
+                   check=True)
+    assert pm.real_in_head(str(tmp_path), "sub-01") is True
+    assert pm.real_in_head(str(tmp_path), "sub-02") is False
+    assert pm.real_in_head(str(tmp_path / "nope"), "sub-01") is False
