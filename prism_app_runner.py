@@ -51,6 +51,7 @@ from gui.gui_cohort_routes import register_cohort_routes
 from gui.gui_misc_routes import register_misc_routes
 from gui.gui_project_routes import register_project_config_handlers
 from gui.gui_projects import ProjectStore
+from gui.gui_readiness_routes import register_readiness_routes
 from gui.gui_run_routes import register_run_routes
 from gui.gui_system_routes import register_system_routes
 from gui.gui_utility_routes import (
@@ -1775,6 +1776,14 @@ register_run_routes(
     pilot_jobs=PILOT_JOBS,
     pilot_jobs_lock=PILOT_JOBS_LOCK,
     mark_gui_session_started=_mark_gui_session_started,
+)
+
+
+register_readiness_routes(
+    app,
+    project_manager_getter=lambda: ProjectManager,
+    extract_runtime_config=_extract_runtime_config,
+    local_dataset_base=SITE["local_dataset_base_dir"],
 )
 
 
