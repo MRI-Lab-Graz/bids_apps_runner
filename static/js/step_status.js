@@ -63,9 +63,9 @@ var SOURCE_DEFAULT_STEP = { clientRunner: 3, clientHpc: 4, serverLocal: 3, serve
 // Steps a source feeds; if the source fails to load, these cannot be green.
 var _SOURCE_FEEDS = {
     clientRunner: [1, 2, 3],
-    clientHpc: [4],
-    serverLocal: [2, 3],
-    serverCohort: [2, 4, 5],
+    clientHpc: [1, 4],
+    serverLocal: [1, 2, 3, 4],
+    serverCohort: [1, 2, 3, 4, 5],
     serverFs: [2],
 };
 var _SERVER_SOURCES = { serverLocal: 1, serverCohort: 1, serverFs: 1 };
@@ -78,6 +78,12 @@ var _ALIAS_INDEX = (function () {
     });
     return idx;
 })();
+
+// Badness for same-tier duplicates: red (2) > unknown (1) > ok (0).
+function _badness(c) {
+    if (c.unknown) return 1;
+    return c.ok ? 0 : 2;
+}
 
 var _stepStatusWarned = {};
 
@@ -121,14 +127,19 @@ function mergeChecks(sources) {
             if (!prev) {
                 byKey[key] = merged;
                 order.push(key);
-            } else if (_SERVER_SOURCES[src.source] && !_SERVER_SOURCES[prev.from]) {
+            } else if (!!_SERVER_SOURCES[src.source] !== !!_SERVER_SOURCES[prev.from]) {
+                // Different tiers: the server copy wins, even if better.
+                if (_SERVER_SOURCES[src.source]) byKey[key] = merged;
+            } else if (_badness(merged) > _badness(prev)) {
+                // Same tier: keep the worse so a failure is never hidden.
                 byKey[key] = merged;
             }
         });
     });
 
     var projectCheck = byKey.project;
-    var noProject = !!(projectCheck && !projectCheck.ok && !projectCheck.unknown);
+    // Missing, failed or unknown project check all mean "no project yet".
+    var noProject = !(projectCheck && projectCheck.ok && !projectCheck.unknown);
 
     var steps = STEP_DEFS.map(function (def) {
         var checks = order.map(function (k) { return byKey[k]; })

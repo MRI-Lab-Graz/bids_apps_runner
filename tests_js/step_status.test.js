@@ -81,4 +81,71 @@ describe('mergeChecks', () => {
         expect(r.steps.length).toBe(5);
         r.steps.forEach((s) => expect(s.state).toBe('grey'));
     });
+
+    it('same-tier duplicate across two server sources keeps the worse (ok first, red second)', () => {
+        const r = mergeChecks([
+            src('serverLocal', [ok('project'), ok('bids_folder')]),
+            src('serverCohort', [ok('project'), bad('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('red');
+    });
+
+    it('same-tier duplicate across two server sources keeps the worse (red first, ok second)', () => {
+        const r = mergeChecks([
+            src('serverLocal', [ok('project'), bad('bids_folder')]),
+            src('serverCohort', [ok('project'), ok('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('red');
+    });
+
+    it('same-source duplicate keeps the worse', () => {
+        const r = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'), bad('bids_folder')])]);
+        expect(step(r, 2).state).toBe('red');
+        expect(step(r, 2).checks.length).toBe(1);
+    });
+
+    it('same-tier unknown beats ok', () => {
+        const r = mergeChecks([
+            src('serverLocal', [ok('project'), ok('bids_folder')]),
+            src('serverCohort', [ok('project'), ok('bids_folder', { pending: true })]),
+        ]);
+        expect(step(r, 2).state).toBe('grey');
+    });
+
+    it('server ok copy overriding a client red copy goes green', () => {
+        const r = mergeChecks([
+            src('clientRunner', [ok('project'), bad('bids')]),
+            src('serverLocal', [ok('project'), ok('bids_folder')]),
+        ]);
+        expect(step(r, 2).state).toBe('green');
+    });
+
+    it.each([
+        ['clientRunner', [1, 2, 3]],
+        ['clientHpc', [1, 4]],
+        ['serverLocal', [1, 2, 3, 4]],
+        ['serverCohort', [1, 2, 3, 4, 5]],
+        ['serverFs', [2]],
+    ])('failing %s greys the steps it feeds', (source, feeds) => {
+        const others = [src('serverFs', [ok('project'), ok('bids_exists'), ok('options'), ok('hpc_mem'), ok('datalad_compute')])];
+        const r = mergeChecks([...others.filter((o) => o.source !== source), src(source, [], false)]);
+        feeds.forEach((n) => expect(step(r, n).state).toBe('grey'));
+    });
+
+    it('a non-blocking unknown check does not affect state', () => {
+        const r = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'),
+            ok('templateflow_dir', { blocking: false, pending: true })])]);
+        expect(step(r, 2).state).toBe('green');
+    });
+
+    it('project check missing => steps 2-5 grey', () => {
+        const r = mergeChecks([src('serverLocal', [ok('bids_folder'), ok('options')])]);
+        [2, 3, 4, 5].forEach((n) => expect(step(r, n).state).toBe('grey'));
+        expect(step(r, 1).state).toBe('grey');
+    });
+
+    it('project check unknown => steps 2-5 grey', () => {
+        const r = mergeChecks([src('clientRunner', [ok('project', { pending: true }), ok('bids')])]);
+        [1, 2, 3, 4, 5].forEach((n) => expect(step(r, n).state).toBe('grey'));
+    });
 });
