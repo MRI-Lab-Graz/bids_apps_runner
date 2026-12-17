@@ -169,4 +169,98 @@ describe('step bar', () => {
         const bar = make();
         expect(bar.jumpToField('hpc_mem')).toBe(false);
     });
+
+    describe('project switch (I1)', () => {
+        function withProject() {
+            const cur = { project_id: 'A', pipeline_id: 'a' };
+            const bar = make({ getParams: () => cur });
+            bar.setServer('serverLocal', { ready: true, checks: [ok('container_file')] }, { project_id: 'A', pipeline_id: 'a' });
+            bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] }, { project_id: 'A', pipeline_id: 'a' });
+            bar.refresh();
+            return { cur, bar };
+        }
+
+        it('projectChanged greys server-fed steps until a payload for the NEW project arrives', async () => {
+            const { cur, bar } = withProject();
+            await flush();
+            expect(states()).toEqual(['green', 'green', 'green', 'green', 'green']);
+            cur.project_id = 'B';
+            bar.projectChanged();
+            expect(states().every((x) => x === 'grey')).toBe(true);
+            bar.setServer('serverLocal', { ready: true, checks: [ok('container_file')] }, { project_id: 'B', pipeline_id: 'a' });
+            bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] }, { project_id: 'B', pipeline_id: 'a' });
+            bar.refresh(); await flush();
+            expect(states()).toEqual(['green', 'green', 'green', 'green', 'green']);
+        });
+
+        it('a late payload for the OLD project is ignored', async () => {
+            const { cur, bar } = withProject();
+            await flush();
+            cur.project_id = 'B';
+            bar.projectChanged();
+            bar.setServer('serverLocal', { ready: true, checks: [ok('container_file')] }, { project_id: 'A', pipeline_id: 'a' });
+            bar.setServer('serverCohort', { ready: true, checks: [ok('datalad_compute')] }, { project_id: 'A' });
+            expect(states().every((x) => x === 'grey')).toBe(true);
+            cur.pipeline_id = 'z';
+            bar.setServer('serverLocal', { ready: true, checks: [] }, { project_id: 'B', pipeline_id: 'a' });
+            expect(states().every((x) => x === 'grey')).toBe(true);
+        });
+
+        it('a project change seen by refresh greys servers and drops an in-flight old fs response', async () => {
+            const cur = { project_id: 'A' };
+            let resolve;
+            const bar = make({ getParams: () => cur, fetchFs: () => new Promise((r) => { resolve = r; }) });
+            bar.refresh();
+            cur.project_id = 'B';
+            bar.refreshClient();
+            resolve({ ok: true, json: async () => ({ ready: true, checks: [ok('bids_exists')] }) });
+            await flush();
+            expect(states()[1]).toBe('grey');
+        });
+    });
+
+    describe('detail text and escaping', () => {
+        it('shows failNote for client checks and detail for server checks', async () => {
+            const bar = make({
+                getClientRunner: () => ({ checks: [ok('project'), ok('pipeline'), bad('bids', { failNote: 'folder is empty' })] }),
+            });
+            bar.setServer('serverLocal', { ready: false, checks: [bad('container_file', { detail: 'No such file' })] });
+            bar.setServer('serverCohort', { ready: true, checks: [] });
+            bar.refresh(); await flush();
+            document.querySelectorAll('.step-pill')[1].click();
+            const txt = document.querySelector('.step-detail').textContent;
+            expect(txt).toContain('folder is empty');
+            expect(txt).toContain('No such file');
+        });
+
+        it('escapes quotes and tags in labels, titles and field ids', async () => {
+            const bar = make({
+                getClientRunner: () => ({ checks: [ok('project'), ok('pipeline'), bad('bids', { label: 'a"b\'c<script>x</script>', failNote: '"><img src=x>' })] }),
+            });
+            bar.refresh(); await flush();
+            document.querySelectorAll('.step-pill')[1].click();
+            expect(document.querySelector('#stepBar script')).toBeNull();
+            expect(document.querySelector('#stepBar img')).toBeNull();
+            expect(document.querySelector('.step-detail li').textContent).toContain('a"b\'c<script>x</script>');
+        });
+    });
+
+    it('a rejected (aborted) fetch is treated as failed and the next poll tick runs again', async () => {
+        vi.useFakeTimers();
+        try {
+            const fetchFs = vi.fn(() => Promise.reject(new DOMException('timeout', 'TimeoutError')));
+            const bar = make({ fetchFs });
+            bar.setServer('serverLocal', { ready: true, checks: [] });
+            bar.setServer('serverCohort', { ready: true, checks: [] });
+            bar.refresh();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(states()[1]).toBe('grey');
+            bar.startPolling(1000);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(fetchFs).toHaveBeenCalledTimes(2);
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(fetchFs).toHaveBeenCalledTimes(3);
+            bar.stopPolling();
+        } finally { vi.useRealTimers(); }
+    });
 });

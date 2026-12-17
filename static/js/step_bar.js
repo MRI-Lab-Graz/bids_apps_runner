@@ -24,7 +24,7 @@
   function esc(v) {
     var d = document.createElement('div');
     d.textContent = String(v == null ? '' : v);
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   function isHidden(el) {
@@ -39,7 +39,7 @@
     var data = {};   // source -> {source, ok, checks}
     SOURCES.forEach(function (s) { data[s] = { source: s, ok: false, checks: [] }; });
     var generation = 0;
-    var inFlight = false;
+    var pending = 0;
     var timer = null;
     var selected = null;
     var last = null;
@@ -55,7 +55,47 @@
       }
     }
 
-    function setServer(source, payload) {
+    function currentParams() {
+      try { return (typeof opts.getParams === 'function' ? opts.getParams() : {}) || {}; } catch (e) { return {}; }
+    }
+
+    // True if a response requested with `req` belongs to another project/pipeline
+    // than the one loaded now.
+    function isStale(req) {
+      if (!req) return false;
+      var cur = currentParams();
+      if (String(req.project_id || '') !== String(cur.project_id || '')) return true;
+      return !!req.pipeline_id && String(req.pipeline_id) !== String(cur.pipeline_id || '');
+    }
+
+    function greyServers() {
+      ['serverLocal', 'serverCohort', 'serverFs'].forEach(function (s) {
+        data[s] = { source: s, ok: false, checks: [] };
+      });
+      generation++;   // in-flight fs responses are now stale
+    }
+
+    // Call when a project load starts: server data is for the old project.
+    function projectChanged() {
+      greyServers();
+      lastKey = keyNow();
+      render();
+    }
+
+    var lastKey = null;
+    function keyNow() {
+      var cur = currentParams();
+      return (cur.project_id || '') + '|' + (cur.pipeline_id || '');
+    }
+    function syncProject() {
+      var key = keyNow();
+      if (lastKey !== null && key !== lastKey) greyServers();
+      lastKey = key;
+    }
+
+    function setServer(source, payload, reqParams) {
+      syncProject();
+      if (isStale(reqParams)) return;
       data[source] = payload && Array.isArray(payload.checks)
         ? { source: source, ok: true, checks: payload.checks }
         : { source: source, ok: false, checks: [] };
@@ -78,7 +118,8 @@
       var sel = last.steps.filter(function (s) { return s.id === selected; })[0];
       var items = sel ? sel.checks.filter(function (c) { return !c.ok || c.unknown; }).map(function (c) {
         var go = c.fieldId ? ' <button type="button" class="btn btn-link btn-sm p-0 step-goto" data-field="' + esc(c.fieldId) + '">go to field</button>' : '';
-        return '<li>' + esc(c.label) + (c.unknown ? ' (unknown)' : '') + go + '</li>';
+        var why = c.failNote || c.detail;
+        return '<li>' + esc(c.label) + (c.unknown ? ' (unknown)' : '') + (why ? ' <span class="text-muted">(' + esc(why) + ')</span>' : '') + go + '</li>';
       }).join('') : '';
       container.innerHTML = '<div class="step-pills">' + pills +
         ' <button type="button" class="btn btn-outline-secondary btn-sm step-recheck">Recheck</button></div>' +
@@ -102,8 +143,10 @@
 
     async function fetchFsOnce(myGen) {
       var next;
+      var reqParams;
       try {
-        var params = typeof opts.getParams === 'function' ? (opts.getParams() || {}) : {};
+        var params = currentParams();
+        reqParams = Object.assign({}, params);
         var r = await opts.fetchFs(params);
         if (r && typeof r.json === 'function') {
           if (r.ok === false) throw new Error('HTTP ' + r.status);
@@ -113,13 +156,14 @@
       } catch (e) {
         next = null;
       }
-      if (myGen !== generation) return;   // superseded by a newer refresh
+      if (myGen !== generation || isStale(reqParams)) return;   // superseded by a newer refresh
       data.serverFs = next || { source: 'serverFs', ok: false, checks: [] };
       render();
     }
 
     // Cheap: re-read the client evaluators and re-render, no network.
     function refreshClient() {
+      syncProject();
       readClient('clientRunner', opts.getClientRunner);
       readClient('clientHpc', opts.getClientHpc);
       render();
@@ -129,12 +173,12 @@
       refreshClient();
       var myGen = ++generation;
       render();
-      inFlight = true;
-      return fetchFsOnce(myGen).then(function () { if (myGen === generation) inFlight = false; });
+      pending++;
+      return fetchFsOnce(myGen).then(function () { pending--; });
     }
 
     function tick() {
-      if (inFlight || (typeof document !== 'undefined' && document.hidden)) return;
+      if (pending > 0 || (typeof document !== 'undefined' && document.hidden)) return;
       refresh();
     }
 
@@ -172,7 +216,7 @@
     }
 
     render();
-    return { setServer: setServer, refresh: refresh, refreshClient: refreshClient, jumpToField: jumpToField, startPolling: startPolling, stopPolling: stopPolling };
+    return { setServer: setServer, refresh: refresh, refreshClient: refreshClient, projectChanged: projectChanged, jumpToField: jumpToField, startPolling: startPolling, stopPolling: stopPolling };
   }
 
   global.initStepBar = initStepBar;

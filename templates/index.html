@@ -2632,7 +2632,13 @@
 
         function setProjectLoadInProgress(isLoading) {
             projectLoadInProgress = !!isLoading;
-            if (!isLoading && window.stepBar) window.stepBar.refresh();
+            if (window.stepBar) {
+                if (isLoading) window.stepBar.projectChanged();
+                else {
+                    Object.values(window.stepBar.panels || {}).forEach((p) => p.refresh());
+                    window.stepBar.refresh();
+                }
+            }
             updateLoadedProjectSummary();
         }
 
@@ -4797,7 +4803,8 @@
                     getClientHpc: evaluateHpcPreflight,
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
                     fetchFs: (p) => fetch('/run_readiness/fs?' + new URLSearchParams(
-                        Object.fromEntries(Object.entries(p).filter(([, v]) => v))).toString()),
+                        Object.fromEntries(Object.entries(p).filter(([, v]) => v))).toString(),
+                        window.AbortSignal && AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {}),
                 });
                 window.stepBar.refresh();
                 window.stepBar.startPolling(20000);
@@ -4807,10 +4814,11 @@
                     containerId: 'localReadinessPanel',
                     apiUrl: '/local_run_readiness',
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
-                    onData: (d) => window.stepBar && window.stepBar.setServer('serverLocal', d),
-                    onError: () => window.stepBar && window.stepBar.setServer('serverLocal', null),
+                    onData: (d, p) => window.stepBar && window.stepBar.setServer('serverLocal', d, p),
+                    onError: (p) => window.stepBar && window.stepBar.setServer('serverLocal', null, p),
                 });
                 localReadiness.refresh();
+                if (window.stepBar) window.stepBar.panels = { local: localReadiness };
                 localReadiness.startPolling(20000);
 
                 const cohortReadiness = initReadinessPanel({
@@ -4821,10 +4829,11 @@
                         pipeline_id: currentPipelineId,
                         max_concurrent: document.getElementById('cohort_max_concurrent')?.value,
                     }),
-                    onData: (d) => window.stepBar && window.stepBar.setServer('serverCohort', d),
-                    onError: () => window.stepBar && window.stepBar.setServer('serverCohort', null),
+                    onData: (d, p) => window.stepBar && window.stepBar.setServer('serverCohort', d, p),
+                    onError: (p) => window.stepBar && window.stepBar.setServer('serverCohort', null, p),
                 });
                 cohortReadiness.refresh();
+                if (window.stepBar) window.stepBar.panels.cohort = cohortReadiness;
                 cohortReadiness.startPolling(20000);
             }
         });
