@@ -74,7 +74,9 @@
 #                  everything before committing to the whole cohort
 #   --pilot-subject sub-XX
 #                  submit only: like --pilot, but pin the pilot to this
-#                  subject (must survive the input filter, else skipped)
+#                  subject (must survive the input filter, else skipped).
+#                  With --dry-run the subject is not checked against the
+#                  filtered list.
 #
 # Prerequisites
 # ─────────────
@@ -158,6 +160,16 @@ pick_pilot_subject() {
     fi
 }
 
+# --resume reuses an existing pilot list; with a pinned subject it must be
+# exactly that subject, or the pin would be silently ignored.
+check_resumed_pilot_list() {
+    local ds="$1" list="$2"
+    [[ -z "$PILOT_SUBJECT" ]] && return 0
+    [[ "$(cat "$list")" == "$PILOT_SUBJECT" ]] && return 0
+    warn "[$ds] Existing pilot list does not contain only '${PILOT_SUBJECT}' -- remove it or run without --resume"
+    return 1
+}
+
 # Require jq for JSON parsing
 require_jq() {
     command -v jq &>/dev/null || die "jq is required (apt/brew install jq)"
@@ -191,7 +203,8 @@ while [[ $# -gt 0 ]]; do
         --dry-run)        DRY_RUN=true;           shift ;;
         --resume)         RESUME=true;            shift ;;
         --pilot)          PILOT=true;             shift ;;
-        --pilot-subject)  PILOT=true; PILOT_SUBJECT="${2:-}"; shift 2 || shift ;;
+        --pilot-subject)  [[ $# -ge 2 && -n "${2:-}" ]] || die "--pilot-subject needs a value (e.g. sub-01)"
+                          PILOT=true; PILOT_SUBJECT="$2"; shift 2 ;;
         # Internal, used only by the finish-job chain a batched cohort
         # submits into itself (see schedule_one_batch/cmd_continue_batch) --
         # not documented in cmd_help's public command list.
@@ -1365,7 +1378,7 @@ cmd_submit() {
         local finish_script="${scripts_dir}/${DS}_${APP_NAME}_bids_finish${subj_list_suffix}.sh"
 
         log "[$DS] --- submit ---"
-        $PILOT && log "[$DS] PILOT MODE: will submit only 1 randomly-chosen subject"
+        $PILOT && log "[$DS] PILOT MODE: will submit only ${PILOT_SUBJECT:-1 randomly-chosen subject}"
 
         check_output_clone_fresh "$DS" "$output_clone" \
             || { failed=$((failed + 1)); continue; }
@@ -1376,6 +1389,10 @@ cmd_submit() {
         # Build subject list from pre-cloned dataset (reads BIDS directory names)
         if [[ -f "$subj_list" ]] && $RESUME; then
             log "[$DS] Subject list exists, skipping (--resume)"
+            if $PILOT; then
+                check_resumed_pilot_list "$DS" "$subj_list" \
+                    || { failed=$((failed + 1)); continue; }
+            fi
             if ! $DRY_RUN && ! $PILOT; then
                 refilter_resumed_list "$input_clone" "$subj_list" "$APP_NAME" \
                     || { warn "[$DS] No subject has input for '${APP_NAME}' -- skipping"; failed=$((failed + 1)); continue; }
