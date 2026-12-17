@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const st = (state, extra = {}) => ({ state, subject: 'sub-01', detail: '', waived: false, ...extra });
 const CANDS = { subjects: [{ id: 'sub-01', sessions: 2 }, { id: 'sub-02', sessions: 1 }], single_session: ['sub-02'], existing_pilot: null };
 
-function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted, isBusy, getParams } = {}) {
+function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted, isBusy, getParams, canRun } = {}) {
     const calls = [];
     const fetchJson = vi.fn(async (url, init) => {
         calls.push({ url, init });
@@ -34,7 +34,7 @@ function make({ state = st('not_run'), cands = CANDS, post = {}, onJobStarted, i
     const panel = initPilotPanel({
         containerId: 'pilotGatePanel',
         getParams: getParams || (() => ({ project_id: 'p', pipeline_id: 'a' })),
-        fetchJson, onState, onJobStarted, isBusy,
+        fetchJson, onState, onJobStarted, isBusy, canRun,
     });
     return { panel, fetchJson, calls, onState };
 }
@@ -363,5 +363,40 @@ describe('ordering and captured params', () => {
         await panel.waive();
         expect(bodies[0].project_id).toBe('A');
         expect($('cohortSubmitBtn').disabled).toBe(true);
+    });
+});
+
+describe('Submit busy lock', () => {
+    it('keeps Submit disabled while a job is tracked, even when done or dry-run', async () => {
+        let busy = true;
+        const { panel } = make({ state: st('done'), isBusy: () => busy });
+        await panel.refresh();
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+        expect($('cohortSubmitBtn').title).toContain('job');
+        $('cohortDryRun').checked = true;
+        panel.updateSubmitGate();
+        expect($('cohortSubmitBtn').disabled).toBe(true);
+        busy = false;
+        panel.updateSubmitGate();
+        expect($('cohortSubmitBtn').disabled).toBe(false);
+    });
+});
+
+describe('canRun hook', () => {
+    it('false blocks run and waive without any POST', async () => {
+        const { panel, calls } = make({ canRun: () => false });
+        await panel.loadCandidates();
+        await panel.runPilot();
+        await panel.waive();
+        expect(calls.filter((c) => c.init)).toEqual([]);
+    });
+
+    it('true proceeds', async () => {
+        const { panel, calls } = make({ canRun: () => true, post: { '/cohort/run': { job_id: 'j' }, '/cohort/pilot_waive': st('waived') } });
+        await panel.loadCandidates();
+        await panel.runPilot();
+        await panel.waive();
+        expect(calls.some((c) => c.url === '/cohort/run')).toBe(true);
+        expect(calls.some((c) => c.url.startsWith('/cohort/pilot_waive'))).toBe(true);
     });
 });

@@ -101,8 +101,9 @@
       if (submitTitle === null) submitTitle = btn.title || '';
       var dry = document.getElementById('cohortDryRun');
       var allowed = submitAllowed(state) || !!(dry && dry.checked);
-      btn.disabled = !allowed;
-      btn.title = allowed ? submitTitle : (state ? (state.detail || 'Pilot gate: ' + state.state) : 'Pilot state unknown');
+      var b = busy();
+      btn.disabled = !allowed || b;
+      btn.title = b ? 'A cohort job is running' : allowed ? submitTitle : (state ? (state.detail || 'Pilot gate: ' + state.state) : 'Pilot state unknown');
     }
 
     function updateRunBtn() {
@@ -194,7 +195,12 @@
       });
     }
 
+    function mayRun() {
+      return typeof opts.canRun !== 'function' || !!opts.canRun();
+    }
+
     async function runPilot() {
+      if (!mayRun()) return;
       var subject = el('pilotSubject').value.trim();
       if (!subject) { showError('Choose a pilot subject first.'); return; }
       if (busy() || (state && state.state === 'running')) { showError('A pilot or cohort job is already in progress.'); return; }
@@ -246,6 +252,7 @@
     }
 
     async function waive() {
+      if (!mayRun()) return;
       var q = query();
       var req = Object.assign({}, q.params);
       if (!global.confirm('Skip the pilot for this config? Submit will be allowed until settings change.')) return;

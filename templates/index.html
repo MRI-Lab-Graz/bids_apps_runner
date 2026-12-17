@@ -4833,6 +4833,7 @@
                         }
                         return d;
                     },
+                    canRun: () => _requireSavedProjectForHpc('running the pilot'),
                     isBusy: () => typeof cohortJobActive === 'function' && cohortJobActive(),
                     onJobStarted: (d, cmd) => { if (d && d.job_id && typeof cohortTrackJob === 'function') cohortTrackJob(d.job_id, cmd || 'submit'); },
                 });
