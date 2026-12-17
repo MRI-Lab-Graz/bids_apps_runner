@@ -5,24 +5,42 @@ Every probe runs under a timeout so a hung network filesystem yields an
 """
 
 import os
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Timeout
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import jsonify, request
 
 
-def run_with_timeout(fn, timeout):
-    """Return ("ok", value); ("unknown", None) on timeout or probe error."""
-    pool = ThreadPoolExecutor(max_workers=1)
+_MAX_WORKERS = 8
+_POOL = ThreadPoolExecutor(max_workers=_MAX_WORKERS, thread_name_prefix="readiness")
+_INFLIGHT = {}  # (operation, path) -> Future, cleared by done-callback
+_LOCK = threading.Lock()
+
+
+def run_with_timeout(fn, timeout, key=None):
+    """Return ("ok", value); ("unknown", None) on timeout, probe error, a
+    probe for the same key already in flight, or a saturated pool.
+
+    A hung worker thread cannot be killed. One shared bounded pool plus
+    in-flight dedupe keeps a dead mount from leaking a thread per poll:
+    while a probe for `key` is stuck, later calls return "unknown" at once.
+    """
+    with _LOCK:
+        if (key is not None and key in _INFLIGHT) or len(_INFLIGHT) >= _MAX_WORKERS:
+            return "unknown", None
+        fut = _POOL.submit(fn)
+        slot = key if key is not None else object()
+        _INFLIGHT[slot] = fut
+    fut.add_done_callback(lambda _f: _drop(slot))
     try:
-        return "ok", pool.submit(fn).result(timeout=timeout)
-    except _Timeout:
+        return "ok", fut.result(timeout=timeout)
+    except Exception:  # timeout or probe failure: cannot tell
         return "unknown", None
-    except Exception:  # probe failed (e.g. permission): cannot tell
-        return "unknown", None
-    finally:
-        # A hung worker thread cannot be killed; abandon it (it dies with
-        # the process) rather than block the response on pool shutdown.
-        pool.shutdown(wait=False)
+
+
+def _drop(slot):
+    with _LOCK:
+        _INFLIGHT.pop(slot, None)
 
 
 def bulk_location_ok(path, cl_tmp_exists):
@@ -61,10 +79,10 @@ def register_readiness_routes(
             checks.append({"id": cid, "label": label, "ok": state == "ok",
                            "blocking": True, "detail": detail, "state": state})
 
-        def probe(cid, label, fn, ok_detail, fail_detail):
-            state, val = run_with_timeout(fn, check_timeout)
+        def probe(cid, label, fn, ok_detail, fail_detail, path):
+            state, val = run_with_timeout(fn, check_timeout, key=(cid, path))
             if state == "unknown":
-                add(cid, label, "unknown", "Filesystem did not answer in time.")
+                add(cid, label, "unknown", "Filesystem is not responding.")
             else:
                 add(cid, label, "ok" if val else "fail", ok_detail if val else fail_detail)
 
@@ -84,21 +102,24 @@ def register_readiness_routes(
         bids = (common.get("bids_folder") or "").strip()
         if bids and not is_remote_bids(bids, local_dataset_base):
             probe("bids_exists", "BIDS folder exists", lambda: os.path.isdir(bids),
-                  "Found.", f"Folder does not exist: {bids}")
+                  "Found.", f"Folder does not exist: {bids}", bids)
             probe("bids_dataset_description", "BIDS dataset_description.json",
                   lambda: os.path.isfile(os.path.join(bids, "dataset_description.json")),
-                  "Found.", f"dataset_description.json missing in {bids}")
+                  "Found.", f"dataset_description.json missing in {bids}", bids)
 
         container = common.get("container")
         if common.get("container_engine", "apptainer") != "docker" and container:
             probe("container_file", "Container image file", lambda: os.path.isfile(container),
-                  "Found.", f"Container file does not exist: {container}")
+                  "Found.", f"Container file does not exist: {container}", container)
 
-        cl_tmp = os.path.isdir("/cl_tmp")
+        cl_state, cl_tmp = run_with_timeout(
+            lambda: os.path.isdir("/cl_tmp"), check_timeout, key=("cl_tmp", "/cl_tmp"))
         for cid, label, key in (("output_location", "Output location", "output_folder"),
                                 ("scratch_location", "Scratch location", "tmp_folder")):
             val = common.get(key)
-            if val:
+            if val and cl_state == "unknown":
+                add(cid, label, "unknown", "Filesystem is not responding.")
+            elif val:
                 ok, detail = bulk_location_ok(val, cl_tmp)
                 add(cid, label, "ok" if ok else "fail", detail)
         return done()

@@ -1,3 +1,4 @@
+import threading
 import time
 
 import pytest
@@ -128,3 +129,47 @@ def test_unknown_and_missing_project():
     for pid in ("zzz", ""):
         body, c = get(make_client({}), pid)
         assert body["ready"] is False and list(c) == ["project"] and not c["project"]["ok"]
+
+
+def test_hung_probes_do_not_leak_threads():
+    ev = threading.Event()
+    try:
+        assert run_with_timeout(lambda: ev.wait(), 0.05, key=("k", "/x"))[0] == "unknown"
+        before = threading.active_count()
+        t = time.time()
+        for _ in range(20):
+            assert run_with_timeout(lambda: ev.wait(), 0.5, key=("k", "/x")) == ("unknown", None)
+        assert time.time() - t < 0.3
+        assert threading.active_count() == before
+    finally:
+        ev.set()
+        time.sleep(0.1)
+
+
+def test_saturated_pool_returns_unknown():
+    ev = threading.Event()
+    try:
+        for i in range(8):
+            run_with_timeout(lambda: ev.wait(), 0.01, key=("s", i))
+        t = time.time()
+        assert run_with_timeout(lambda: 1, 1, key=("s", "new")) == ("unknown", None)
+        assert time.time() - t < 0.2
+    finally:
+        ev.set()
+        time.sleep(0.1)
+
+
+def test_hung_cl_tmp_probe_gives_unknown_locations(monkeypatch):
+    import gui.gui_readiness_routes as m
+
+    ev = threading.Event()
+    real = m.os.path.isdir
+    monkeypatch.setattr(m.os.path, "isdir", lambda p: ev.wait() if p == "/cl_tmp" else real(p))
+    try:
+        t = time.time()
+        _, c = get(make_client({"output_folder": "/cl_tmp/x/out"}, timeout=0.05))
+        assert c["output_location"]["state"] == "unknown" and not c["output_location"]["ok"]
+        assert time.time() - t < 0.4
+    finally:
+        ev.set()
+        time.sleep(0.1)
