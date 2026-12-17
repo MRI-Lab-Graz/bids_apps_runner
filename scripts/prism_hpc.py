@@ -362,7 +362,7 @@ for FASTSURFER_T1_HOST in "${{FASTSURFER_T1_LIST[@]}}"; do
 
             script_content += f"""        -B {tmp_dir}:/tmp \\
         -B {output_dir}:/output \\
-        -B {bids_dir}:/bids \\"""
+        -B {bids_dir}:/bids:ro \\"""
 
             if common.get("templateflow_dir"):
                 script_content += (
@@ -429,7 +429,7 @@ PROCESS_EXIT_CODE=$FASTSURFER_EXIT
 
             script_content += f"""        -B {tmp_dir}:/tmp \\
         -B {output_dir}:/output \\
-        -B {bids_dir}:/bids \\"""
+        -B {bids_dir}:/bids:ro \\"""
 
             if common.get("fs_license_file"):
                 script_content += (
@@ -495,7 +495,7 @@ PROCESS_EXIT_CODE=$?
         -B {tmp_dir}:/scratch \\
         -B {tmp_dir}:/local-scratch \\
         -B {output_dir}:/output \\
-        -B {bids_dir}:/bids \\"""
+        -B {bids_dir}:/bids:ro \\"""
 
             if common.get("fs_license_file"):
                 script_content += (
@@ -551,7 +551,7 @@ PROCESS_EXIT_CODE=$?
 
             script_content += f"""    -B {tmp_dir}:/tmp \\
     -B {output_dir}:/output \\
-    -B {bids_dir}:/bids \\"""
+    -B {bids_dir}:/bids:ro \\"""
 
             if common.get("templateflow_dir"):
                 script_content += (
