@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { loadScript } from './helpers/loadScript.js';
 
 loadScript('step_apply.js');
@@ -16,7 +16,8 @@ const $ = (id) => document.getElementById(id);
 describe('stepApply', () => {
     beforeEach(() => {
         document.body.innerHTML = FIXTURE;
-        window.stepApply.__reset && window.stepApply.__reset();
+        window.stepApply.__reset();
+        window.stepBar = undefined;
     });
 
     it('readValues trims and returns empty for missing elements', () => {
@@ -46,11 +47,18 @@ describe('stepApply', () => {
         const out = window.stepApply.withApplyCheck(arr);
         expect(arr).toEqual([]);
         expect(out).toHaveLength(1);
-        expect(out[0].id).toBe('step2_applied');
+        const CHECK = {
+            id: 'step2_applied',
+            label: 'Container & tools applied',
+            ok: false,
+            blocking: true,
+            failNote: 'Changes not applied: click Apply in Container & Tools',
+        };
+        expect(out[0]).toEqual(CHECK);
         const obj = { checks: [] };
         const out2 = window.stepApply.withApplyCheck(obj);
         expect(obj.checks).toEqual([]);
-        expect(out2.checks[0].id).toBe('step2_applied');
+        expect(out2.checks[0]).toEqual(CHECK);
         expect(window.stepApply.withApplyCheck(null)).toBe(null);
         expect(window.stepApply.withApplyCheck('x')).toBe('x');
     });
@@ -68,6 +76,15 @@ describe('stepApply', () => {
         expect(await window.stepApply.apply(async () => undefined)).toBe(false);
         expect(await window.stepApply.apply(async () => { throw new Error('x'); })).toBe(false);
         expect(window.stepApply.isPending()).toBe(true);
+    });
+
+    it('apply refreshes the step bar only on success', async () => {
+        const refreshClient = vi.fn();
+        window.stepBar = { refreshClient };
+        await window.stepApply.apply(async () => false);
+        expect(refreshClient).not.toHaveBeenCalled();
+        await window.stepApply.apply(async () => true);
+        expect(refreshClient).toHaveBeenCalledTimes(1);
     });
 
     it('sync toggles the button', () => {

@@ -27,10 +27,10 @@
         if (!isPending()) return result;
         const check = {
             id: 'step2_applied',
-            label: 'Step 2 choices applied',
+            label: 'Container & tools applied',
             ok: false,
             blocking: true,
-            detail: 'Container or tool selection changed. Click Apply to confirm.',
+            failNote: 'Changes not applied: click Apply in Container & Tools',
         };
         if (Array.isArray(result)) return [...result, check];
         if (result && typeof result === 'object' && Array.isArray(result.checks)) {
@@ -41,7 +41,7 @@
 
     async function apply(saveFn) {
         let ok = false;
-        try { ok = (await saveFn()) === true; } catch (e) { ok = false; }
+        try { ok = (await saveFn()) === true; } catch { ok = false; }
         if (ok) {
             markApplied();
             if (window.stepBar && typeof window.stepBar.refreshClient === 'function') window.stepBar.refreshClient();
