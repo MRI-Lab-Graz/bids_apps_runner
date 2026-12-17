@@ -271,6 +271,8 @@ function _cohortSetDone(status, command) {
     if (typeof updateSubregionSegmentationSubmitAvailability === 'function') {
         updateSubregionSegmentationSubmitAvailability();
     }
+    // Re-apply the pilot gate: the loop above just re-enabled Submit.
+    if (window.pilotPanel) window.pilotPanel.updateSubmitGate();
     document.getElementById('cohortCancelBtn').style.display = 'none';
     const badge = document.getElementById('cohortBadge');
     const msg   = document.getElementById('cohortStatusMsg');
@@ -299,23 +301,12 @@ async function runCohort(command) {
     const resume = !!(resumeEl && resumeEl.checked);
     const maxConcurrent = document.getElementById('cohort_max_concurrent').value || 50;
     const batchSize = document.getElementById('cohort_batch_size').value || 10;
-    // Pilot mode: submit_bids_cohort.sh (--pilot) narrows the array job down
-    // to one randomly-chosen subject instead of the whole cohort -- lets you
-    // validate the full container/mount/DataLad-provenance path (the actual
-    // "submit" command, not a dry-run) before committing to every subject.
-    // Meaningful for "submit" (narrows the array) and "status" (reads the
-    // separate pilot_submission_*.log instead of the real cohort's, so
-    // checking status right after a pilot-only submit doesn't fall through
-    // to whatever unrelated dataset's real submission happens to be most
-    // recent). cmd_setup() never looks at $PILOT at all -- Setup always
-    // clones/prefetches the whole dataset regardless -- so it's excluded
-    // here too, consistent with the request/log actually sent for it.
-    const pilotEl = document.getElementById('cohortPilot');
-    const pilot = command !== 'setup' && !!(pilotEl && pilotEl.checked);
+    // Pilot runs go through the pilot gate panel (static/js/pilot_panel.js),
+    // which posts /cohort/run itself with the chosen pilot_subject.
 
     _cohortLastLogLen = 0;
     _cohortSetBusy(true, command);
-    logHPC(`Starting cohort ${command}${dryRun ? ' (dry-run)' : ''}${resume ? ' (resume)' : ''}${pilot ? ' (PILOT: 1 random subject)' : ''}…`);
+    logHPC(`Starting cohort ${command}${dryRun ? ' (dry-run)' : ''}${resume ? ' (resume)' : ''}…`);
 
     let resp;
     try {
@@ -330,7 +321,6 @@ async function runCohort(command) {
                 resume,
                 max_concurrent: maxConcurrent,
                 batch_size: batchSize,
-                pilot,
             }),
         });
     } catch (err) {
@@ -346,7 +336,15 @@ async function runCohort(command) {
         return;
     }
 
-    _cohortJobId = data.job_id;
+    cohortTrackJob(data.job_id, command);
+}
+
+// Start polling a job started by runCohort or by the pilot gate panel.
+function cohortTrackJob(jobId, command) {
+    _cohortJobId = jobId;
+    if (_cohortPollTimer) clearInterval(_cohortPollTimer);
+    _cohortLastLogLen = 0;
+    _cohortSetBusy(true, command);
     logHPC(`Job started: ${_cohortJobId}`);
     _cohortPollTimer = setInterval(() => _cohortPoll(command), 1500);
 }

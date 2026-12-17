@@ -1349,11 +1349,9 @@
                                     <input class="form-check-input" type="checkbox" id="cohortResume">
                                     <label class="form-check-label" for="cohortResume">Resume (skip existing)</label>
                                 </div>
-                                <div class="form-check form-switch" title="Submit only ONE randomly-selected subject instead of the whole cohort -- validates the real container/mount/DataLad-provenance path end-to-end (not a dry-run) before committing to every subject.">
-                                    <input class="form-check-input" type="checkbox" id="cohortPilot">
-                                    <label class="form-check-label" for="cohortPilot">Pilot (1 random subject)</label>
-                                </div>
                             </div>
+
+                            <div id="pilotGatePanel" class="mb-3"></div>
 
                             <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="previewCohortConfig()">
                                 <i class="fas fa-eye me-1"></i>Preview derived config
@@ -1860,6 +1858,9 @@
          shared `var`-declared state (lastProjectId, currentPipelineId) from
          the inline script below. See its own header comment. -->
     <script src="{{ url_for('static', filename='js/cohort_panel.js') }}"></script>
+    <!-- Pilot gate panel (pick/run/verify/waive the pilot subject; gates
+         the cohort Submit button). Needs escapeHtml from the inline script. -->
+    <script src="{{ url_for('static', filename='js/pilot_panel.js') }}"></script>
     <!-- Advanced: SLURM Settings form <-> project config round-trip
          (loadHpcSettingsToForm/getHpcSettingsFromForm) -- same pattern as
          project_loader.js above: reads still-inline validator helpers and
@@ -4815,6 +4816,28 @@
                 });
                 window.stepBar.refresh();
                 window.stepBar.startPolling(20000);
+            }
+            if (typeof initPilotPanel === 'function' && document.getElementById('pilotGatePanel')) {
+                window.pilotPanel = initPilotPanel({
+                    containerId: 'pilotGatePanel',
+                    getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
+                    fetchJson: async (url, init) => {
+                        const r = await fetch(url, init);
+                        let d = {};
+                        try { d = await r.json(); } catch (e) { /* non-JSON body */ }
+                        if (!r.ok) {
+                            const err = new Error((d && d.error) || ('HTTP ' + r.status));
+                            err.status = r.status;
+                            err.data = d;
+                            throw err;
+                        }
+                        return d;
+                    },
+                    onJobStarted: (d) => { if (d && d.job_id && typeof cohortTrackJob === 'function') cohortTrackJob(d.job_id, 'submit'); },
+                });
+                window.pilotPanel.refresh();
+                window.pilotPanel.loadCandidates();
+                window.pilotPanel.startPolling(20000);
             }
             if (typeof initReadinessPanel === 'function') {
                 const localReadiness = initReadinessPanel({

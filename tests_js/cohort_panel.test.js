@@ -15,7 +15,6 @@ const FIXTURE_HTML = `
     </div>
     <input type="checkbox" id="cohortDryRun">
     <input type="checkbox" id="cohortResume">
-    <input type="checkbox" id="cohortPilot">
     <button id="cohortSetupBtn"></button>
     <button id="cohortSubmitBtn"></button>
     <button id="cohortStatusBtn"></button>
@@ -335,5 +334,25 @@ describe('_cohortSetDone', () => {
         expect(document.getElementById('cohortBadge').textContent).toBe('completed');
         expect(document.getElementById('cohortStatusMsg').textContent).toBe('submit finished');
         expect(document.getElementById('cohortSubmitBtn').disabled).toBe(false);
+    });
+});
+
+describe('runCohort (pilot moved to the pilot panel)', () => {
+    it('does not send a pilot flag and tracks the started job', async () => {
+        vi.useFakeTimers();
+        window.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ job_id: 'j9' }) });
+        await runCohort('submit');
+        const body = JSON.parse(window.fetch.mock.calls[0][1].body);
+        expect(body.pilot).toBeUndefined();
+        expect(window.logHPC).toHaveBeenCalledWith('Job started: j9');
+        cancelCohort();
+        vi.useRealTimers();
+    });
+
+    it('re-applies the pilot gate when a job finishes', () => {
+        window.pilotPanel = { updateSubmitGate: vi.fn() };
+        _cohortSetDone('completed', 'submit');
+        expect(window.pilotPanel.updateSubmitGate).toHaveBeenCalled();
+        delete window.pilotPanel;
     });
 });
