@@ -143,6 +143,23 @@ State rules (the tests pin each):
 - [ ] **Step 4: Run JS suite and the Python tests touched, expect PASS.**
 - [ ] **Step 5: Commit** "Add step bar: green/red/grey step badges with jump-to-field".
 
+### Task 6 (added 2026-12-17 from field findings; run after Task 4, before Task 5): `app_name` equals output folder name
+
+Spec addendum finding 1b: with `freesurfer_bids`, registration created a subdataset named differently from the one that was cloned, because `app_name` differed from the output folder name (`output_dir_name`). A cheap config-time check.
+
+**Files:**
+- Modify: `gui/gui_cohort_routes.py` (`_cohort_readiness_checks`: add one check), `static/js/step_status.js` (`CHECK_TABLE` entry, step 2)
+- Test: `tests/test_gui_cohort_app_name_check.py` (or the existing cohort readiness test file if one fits), `tests_js/step_status.test.js` (one mapping case)
+
+**Interfaces:**
+- Produces: a cohort readiness check `{"id": "app_name_matches_output", "label": "App name matches output folder name", "ok": bool, "blocking": True, "detail": str}`; `ok` is True when the cohort config's `bids_app.app_name` equals the output directory name (the basename of the configured output folder, i.e. what the cohort scripts call `output_dir_name`; the implementer finds the exact key in `_cohort_readiness_checks`/`_build_cohort_config`). `detail` on failure names both values. Not emitted when either value is unavailable (the existing `bids_folder`/`output_folder` checks already report that). `CHECK_TABLE["app_name_matches_output"] = {step: 2}`.
+
+- [ ] **Step 1: Write failing tests**: equal values => ok; differing (`freesurfer_bids` vs an output folder named `freesurfer`) => not ok with both names in `detail`; missing value => check not emitted; JS: the id merges into step 2 (red when not ok).
+- [ ] **Step 2: Run, expect FAIL.**
+- [ ] **Step 3: Implement** the check and the table entry.
+- [ ] **Step 4: Run, expect PASS** (Python via `srun`, JS via `srun`; full JS suite once).
+- [ ] **Step 5: Commit** "Add cohort check: app_name must equal the output folder name".
+
 ### Task 5: Verify and document
 
 - [ ] Run the full Python suite once via `sbatch` and `npm test` via `srun`; record counts. Pre-existing failures in `tests/test_check_derivatives_conflicts.py` (2 tests, also failing on the base commit) are not this slice's; report them separately.
