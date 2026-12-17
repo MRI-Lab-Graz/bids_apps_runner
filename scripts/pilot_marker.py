@@ -125,13 +125,19 @@ def pilot_state(marker, current_hash, output_dir, facts) -> dict:
         return out("waived")
     if facts.launch_status() == "failed":
         return out("failed", "launch failed")
-    started = marker["started_at"]
+    started = marker.get("started_at")
+    try:
+        started_dt = datetime.fromisoformat(started).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return out("failed", "marker is unreadable (started_at)")
     rec = facts.find_record(subject, started)
     if rec is None:
-        if facts.now() - datetime.fromisoformat(started) < SUBMIT_WINDOW:
+        if facts.now().replace(tzinfo=None) - started_dt < SUBMIT_WINDOW:
             return out("running", "submitting")
         return out("failed", "no job record found")
-    state = facts.sacct_state(str(rec.get("finish_id")))
+    if not rec.get("finish_id"):
+        return out("failed", "record has no finish id")
+    state = facts.sacct_state(str(rec["finish_id"]))
     if state in _PENDING:
         return out("running", state or "finish job state unknown")
     if state != "COMPLETED":
@@ -146,7 +152,7 @@ def pilot_state(marker, current_hash, output_dir, facts) -> dict:
     return out("failed", verified.get("detail", ""))
 
 
-def real_find_record(subject, started_at, root=None) -> dict | None:
+def real_find_record(subject, started_at, root=None, dataset=None) -> dict | None:
     best = None
     for d in sorted(Path(root or records_root()).glob("*/record.json")):
         try:
@@ -154,9 +160,13 @@ def real_find_record(subject, started_at, root=None) -> dict | None:
             subs = (d.parent / "subjects.txt").read_text().split("\n")
         except (OSError, ValueError):
             continue
+        if not isinstance(rec, dict) or not isinstance(rec.get("submitted"), str):
+            continue
         if [x.strip() for x in subs if x.strip()] != [subject]:
             continue
-        sub = rec.get("submitted", "")
+        if dataset is not None and rec.get("dataset") != dataset:
+            continue
+        sub = rec["submitted"]
         if sub >= started_at and (best is None or sub >= best["submitted"]):
             best = rec
     return best
@@ -175,7 +185,7 @@ def real_sacct_state(job_id) -> str:
 def real_in_head(output_dir, subject) -> bool:
     try:
         r = subprocess.run(["git", "-C", str(output_dir), "ls-tree", "--name-only",
-                            "HEAD", f"{subject}/"],
+                            "HEAD", "--", f"{subject}/"],
                            capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return False

@@ -245,3 +245,61 @@ def test_real_in_head(tmp_path):
     assert pm.real_in_head(str(tmp_path), "sub-01") is True
     assert pm.real_in_head(str(tmp_path), "sub-02") is False
     assert pm.real_in_head(str(tmp_path / "nope"), "sub-01") is False
+
+
+# ---- review fixes ----
+def test_real_find_record_dataset_filter(tmp_path):
+    for aid, ds in (("1", "A"), ("2", "B")):
+        d = tmp_path / aid
+        d.mkdir()
+        (d / "subjects.txt").write_text("sub-01\n")
+        (d / "record.json").write_text(json.dumps(
+            {"array_id": aid, "dataset": ds, "submitted": f"2026-12-17T12:0{aid}:00"}))
+    s = "2026-12-17T12:00:00"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, dataset="A")["array_id"] == "1"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, dataset="B")["array_id"] == "2"
+    assert pm.real_find_record("sub-01", s, root=tmp_path)["array_id"] == "2"
+    assert pm.real_find_record("sub-01", s, root=tmp_path, dataset="C") is None
+
+
+def test_real_find_record_skips_corrupt(tmp_path):
+    for aid, body in (("1", "[1]"), ("2", json.dumps({"submitted": 5})), ("3", "{bad")):
+        d = tmp_path / aid
+        d.mkdir()
+        (d / "subjects.txt").write_text("sub-01\n")
+        (d / "record.json").write_text(body)
+    assert pm.real_find_record("sub-01", "2026-01-01T00:00:00", root=tmp_path) is None
+
+
+def test_real_in_head_double_dash(monkeypatch, tmp_path):
+    seen = []
+
+    def fake(argv, **k):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(pm.subprocess, "run", fake)
+    pm.real_in_head(str(tmp_path), "--abbrev=1")
+    assert seen[0][-2:] == ["--", "--abbrev=1/"]
+    monkeypatch.undo()
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    assert pm.real_in_head(str(tmp_path), "--abbrev=1") is False
+
+
+def test_record_without_finish_id_failed():
+    for rec in ({}, {"finish_id": None}, {"finish_id": ""}):
+        r = _state(_marker(), _facts(record=rec, sacct="COMPLETED"))
+        assert r["state"] == "failed" and r["detail"] == "record has no finish id"
+
+
+def test_unreadable_started_at():
+    for m in (_marker(started_at="garbage"), {k: v for k, v in _marker().items()
+                                               if k != "started_at"}):
+        r = _state(m, _facts(record=REC))
+        assert r["state"] == "failed" and r["detail"] == "marker is unreadable (started_at)"
+    m = _marker(started_at="2026-12-17T11:58:00+00:00")  # aware marker, naive now
+    assert _state(m, _facts())["state"] == "running"
+
+
+def test_waived_and_stale_beat_launch_failed():
+    assert _state(pm.waiver_marker("H", NOW), _facts(launch="failed"))["state"] == "waived"
+    assert _state(_marker(), _facts(launch="failed"), h="x")["state"] == "stale"
