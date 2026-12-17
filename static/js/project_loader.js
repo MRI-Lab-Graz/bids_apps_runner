@@ -1384,11 +1384,12 @@ async function restoreProjectLoadDetails(cfg, common, loadToken) {
             // banner it shouldn't have.
             _updateFetchHelpBtnOnly();
             updateContainerDownloadBtnVisibility();
-            if (window.stepApply) stepApply.markApplied();   // restored values count as applied
-            if (window.stepBar && window.stepBar.refreshClient) window.stepBar.refreshClient();
         }
     } catch (e) {
         console.warn('Background project restore failed:', e);
+    } finally {
+        // Every non-stale outcome (scan failure, early return, throw) ends with a fresh snapshot.
+        if (window.stepApply) stepApply.markAppliedUnlessStale(() => isStaleProjectLoad(loadToken));
     }
 }
 

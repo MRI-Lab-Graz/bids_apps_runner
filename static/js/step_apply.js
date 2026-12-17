@@ -50,6 +50,25 @@
         return ok;
     }
 
-    const api = { readValues, markApplied, isPending, withApplyCheck, apply, sync, __reset() { snapshot = null; } };
+    // Snapshot the restored values unless a newer project load superseded this one.
+    function markAppliedUnlessStale(isStale) {
+        if (isStale()) return false;
+        markApplied();
+        if (window.stepBar && typeof window.stepBar.refreshClient === 'function') window.stepBar.refreshClient();
+        sync();
+        return true;
+    }
+
+    // Step 2 fields outside #runnerForm miss the form-level listeners: refresh on edit.
+    if (!window.__stepApplyListening) {
+        window.__stepApplyListening = true;
+        ['input', 'change'].forEach((t) => document.addEventListener(t, (e) => {
+            if (!e.target || !IDS.includes(e.target.id)) return;
+            if (window.stepBar && typeof window.stepBar.refreshClient === 'function') window.stepBar.refreshClient();
+            sync();
+        }));
+    }
+
+    const api = { markAppliedUnlessStale, readValues, markApplied, isPending, withApplyCheck, apply, sync, __reset() { snapshot = null; } };
     window.stepApply = api;
 })();

@@ -96,3 +96,30 @@ describe('stepApply', () => {
         expect($('step2ApplyBtn').disabled).toBe(false);
     });
 });
+
+describe('stepApply restore + delegated listeners', () => {
+    beforeEach(() => { document.body.innerHTML = FIXTURE; window.stepApply.__reset(); delete window.stepBar; });
+
+    it('markAppliedUnlessStale snapshots and refreshes when not stale', () => {
+        window.stepBar = { refreshClient: vi.fn() };
+        expect(window.stepApply.markAppliedUnlessStale(() => false)).toBe(true);
+        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(1);
+        document.getElementById('container_select').value = 'b';
+        expect(window.stepApply.isPending()).toBe(true);
+    });
+    it('markAppliedUnlessStale does nothing when stale', () => {
+        window.stepBar = { refreshClient: vi.fn() };
+        expect(window.stepApply.markAppliedUnlessStale(() => true)).toBe(false);
+        expect(window.stepBar.refreshClient).not.toHaveBeenCalled();
+        expect(window.stepApply.isPending()).toBe(false);
+    });
+    it('input on each step 2 field refreshes the bar; other ids do not', () => {
+        window.stepBar = { refreshClient: vi.fn() };
+        for (const id of ['container_folder', 'container_engine', 'container_app_select', 'container_select', 'fs_license_file']) {
+            document.getElementById(id).dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(5);
+        document.getElementById('step2ApplyBtn').dispatchEvent(new Event('input', { bubbles: true }));
+        expect(window.stepBar.refreshClient).toHaveBeenCalledTimes(5);
+    });
+});
