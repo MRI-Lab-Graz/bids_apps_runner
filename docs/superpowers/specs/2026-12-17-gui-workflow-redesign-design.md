@@ -160,7 +160,17 @@ User did not object to A when it was recommended; treated as chosen.
 ## Open / not verified
 
 - Whether the cohort "pilot done" state is queryable from existing job
-  records; if not, slice 2 adds a minimal marker.
+  records; if not, slice 2 adds the marker defined in "Decided with the user"
+  below.
+
+## Decided with the user: "pilot done"
+
+(2026-12-17, user-approved.) The pilot is done when its job shows COMPLETED in
+`sacct` AND `scripts/check_app_output.py` passes for that subject. It becomes
+stale when anything in steps 2-4 changes, detected by comparing a hash of
+those settings with the one stored at pilot time. The marker is a small JSON
+file under the user's scratch root next to the project's job records. Submit
+in step 5 stays disabled until the pilot is done and not stale.
 - Browser matrix: Chrome/Safari on macOS only assumed.
 
 ## Calls made after the builder check (author's calls, flag if wrong)
