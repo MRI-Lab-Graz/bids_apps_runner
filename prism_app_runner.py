@@ -626,6 +626,7 @@ POLLED_ENDPOINTS = {
     "/run_status",
     "/local_run_readiness",
     "/cohort/readiness",
+    "/run_readiness/fs",
     "/cohort/job_status",
     "/fetch_container_status",
     "/templateflow_download_status",

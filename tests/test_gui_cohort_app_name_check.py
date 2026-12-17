@@ -37,7 +37,7 @@ def test_differing_names_fail_and_name_both(client, disposable_project, tmp_path
     by_id = _readiness(client, disposable_project, tmp_path, str(tmp_path / "freesurfer"), "freesurfer_bids")
     c = by_id["app_name_matches_output"]
     assert c["ok"] is False
-    assert "freesurfer_bids" in c["detail"] and "freesurfer" in c["detail"]
+    assert c["detail"] == "App name 'freesurfer_bids' differs from output folder 'freesurfer'."
 
 
 def test_trailing_slash_matching_name_ok(client, disposable_project, tmp_path):
@@ -58,7 +58,10 @@ def test_unset_pipeline_app_name_is_a_mismatch(client, disposable_project, tmp_p
     c = by_id["app_name_matches_output"]
     assert c["ok"] is False
     assert "bids_app" in c["detail"] and "freesurfer" in c["detail"]
-    assert "pipeline_app_name is not set, so app_name defaults to 'bids_app'" in c["detail"]
+    assert c["detail"].endswith(
+        "App name 'bids_app' differs from output folder 'freesurfer'. "
+        "pipeline_app_name is not set, so app_name defaults to 'bids_app'."
+    )
 
 
 def test_missing_output_folder_not_emitted(client, disposable_project, tmp_path):

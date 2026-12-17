@@ -353,9 +353,9 @@ def register_cohort_routes(
             )
 
             # Compare what the scripts compare: the effective app_name vs
-            # output_dir_name from derive_cohort_config. A trailing "/" gives
-            # basename "" so output_dir_name falls back to app_name (the
-            # scripts are then consistent and the check passes).
+            # output_dir_name from derive_cohort_config. The output path is
+            # rstripped of "/" before taking its basename, so a trailing "/"
+            # does not hide a mismatch.
             bids_app_cfg = cohort_cfg.get("bids_app", {})
             app_name = bids_app_cfg.get("app_name")
             out_name = bids_app_cfg.get("output_dir_name")
@@ -363,9 +363,9 @@ def register_cohort_routes(
                 same = app_name == out_name
                 detail = "OK."
                 if not same:
-                    detail = f"app_name '{app_name}' != output folder '{out_name}'"
+                    detail = f"App name '{app_name}' differs from output folder '{out_name}'."
                     if not common.get("pipeline_app_name"):
-                        detail += ". pipeline_app_name is not set, so app_name defaults to 'bids_app'"
+                        detail += " pipeline_app_name is not set, so app_name defaults to 'bids_app'."
                 add(
                     "app_name_matches_output",
                     "App name matches output folder name",
