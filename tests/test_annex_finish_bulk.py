@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
     shutil.which("git-annex", path=ENV["PATH"]) is None, reason="git-annex not installed"
 )
 
-BULK = {**ENV, "ANNEX_SLURM_BULK": "1"}
+BULK = {k: v for k, v in ENV.items() if k != "ANNEX_SLURM_BULK"}  # the default
 PATHS = ["a.txt", "sub/surf/lh pial.T1", "sub/surf/lh.pial", ".slurm_logs/x.out"]
 
 
@@ -42,7 +42,7 @@ def _finish(clone, env):
 def _no_per_file_setkey(tmp_path, env):
     stub = tmp_path / "stub"  # the per-file path runs setkey under `timeout`
     stub.mkdir()
-    (stub / "timeout").write_text("#!/bin/sh\nexit 99\n")
+    (stub / "timeout").write_text(f"#!/bin/sh\n: > {stub}/used\nexit 99\n")
     (stub / "timeout").chmod(0o755)
     return {**env, "PATH": f"{stub}:{env['PATH']}"}
 
@@ -80,7 +80,22 @@ def test_bulk_failed_copy_publishes_nothing_and_a_rerun_completes(tmp_path):
     assert (origin / "a.txt").read_text() == "data\n"
 
 
-def test_cohort_config_opts_in():
+@pytest.mark.parametrize("how", ["env", "marker"])
+def test_a_damaged_repo_keeps_the_per_file_path(tmp_path, how):
+    _, clone, _ = _repos(tmp_path)
+    _output(clone)
+    env = {**BULK, "ANNEX_SLURM_BULK": "0"} if how == "env" else BULK
+    if how == "marker":
+        (clone / ".annex-slurm-managed").touch()
+
+    r = _finish(clone, _no_per_file_setkey(tmp_path, env))
+
+    # the stubbed per-file setkey (exit 99) leaves the files un-annexed
+    assert "git annex add" not in r.stderr
+    assert (tmp_path / "stub" / "used").exists()
+
+
+def test_cohort_config_can_opt_out():
     src = (Path(__file__).resolve().parents[1] / "scripts" / "submit_bids_cohort.sh").read_text()
-    assert ".datalad.bulk_add" in src
-    assert "export ANNEX_SLURM_BULK=1" in src
+    assert ".datalad.bulk_add == false" in src
+    assert "export ANNEX_SLURM_BULK=0" in src

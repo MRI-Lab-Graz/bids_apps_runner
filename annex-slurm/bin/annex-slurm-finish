@@ -73,11 +73,12 @@ trap 'rm -f "$tmpidx" "$objfile"' EXIT
 #    known key without needing setkey to ever finish cleanly.
 keys=(); annexed=()
 index_lock=$(git rev-parse --git-path index.lock)
-# ANNEX_SLURM_BULK=1: one `git annex add` for the whole chunk instead of
-# several processes per file (0.82 vs 0.026 s/file, study 144, 2026-12-21).
-# Only for healthy repos: with keys-DB drift (dataset 134) `add` hangs, so the
-# per-file loop stays the default.
-bulk=${ANNEX_SLURM_BULK:-}
+# Bulk (default): one `git annex add` for the whole chunk instead of several
+# processes per file (0.82 vs 0.026 s/file, study 144, 2026-12-21). A damaged
+# repo (keys-DB drift, where `add` hangs) is marked with .annex-slurm-managed,
+# or forced with ANNEX_SLURM_BULK=0, and takes the per-file loop.
+bulk=1
+[[ "${ANNEX_SLURM_BULK:-1}" != 0 && ! -f "$(git rev-parse --show-toplevel)/.annex-slurm-managed" ]] || bulk=""
 per_file=("${paths[@]}")
 if [[ -n "$bulk" ]]; then
     per_file=()

@@ -253,11 +253,10 @@ app, options), not workarounds. A one-off repair script is deleted once used.
 Study 134 (a damaged git-annex repo: keys-DB drift, ~95k unlocked files)
 shaped much of the tooling. Healthy repos pay for that. To revisit:
 
-- **Per-file annexing in `annex-slurm-finish`** was the workaround for every
-  dataset: 0.82 s/file against 0.026 for one `git annex add` (study 144,
-  2026-12-21). Bulk mode exists but is opt-in (`datalad.bulk_add`). It should
-  be the default, with the per-file path chosen only for a repo that is
-  *detected* as damaged (or carries the `.annex-slurm-managed` marker).
+- **Annexing is bulk by default** (2026-12-21; per-file cost 0.82 s/file
+  against 0.026, study 144). A damaged repo takes the per-file path: mark it
+  `.annex-slurm-managed`, or set `datalad.bulk_add: false`. Study 134 needs
+  one of the two. Still manual -- detecting damage is the open part.
 - **"Never `git status`/`add`/`diff`"** (this file, the Bash hook, finish
   templates, `lib_clone_check.sh`): right for a drifted or heavily unlocked
   repo, applied to all. Define one repo-health check and branch on it. The
@@ -273,11 +272,10 @@ shaped much of the tooling. Healthy repos pay for that. To revisit:
 
 Same pattern, seen on study 144 and still to generalise:
 
-- `datalad.remote_bin` and `hpc.exclude_nodes` sit in per-study configs; they
-  are machine/cluster settings.
-- Apps that validate the BIDS tree trip over our own `derivatives/` inside it
-  (FreeSurfer's `fsaverage` link). 144 passes `--skip_bids_validator` by hand;
-  the adapter should handle it for every study.
+- Cluster facts (`datalad.remote_bin`, `hpc.exclude_nodes`) live in the
+  gitignored `configs/cluster.json`; a study config only overrides them.
+- The generator adds the app's validator-skip flag (`skip_validation_flag`
+  in `app_profiles.py`) whenever the output dataset is inside the BIDS root.
 - Setup steps must fail closed: a failed create once let later steps write
   into the shared study repo.
 

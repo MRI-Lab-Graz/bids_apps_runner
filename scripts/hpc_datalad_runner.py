@@ -625,6 +625,19 @@ echo "--- Running run_fastsurfer_bids.py for sub-${{SUBJECT_LABEL}} ---"
 echo "run_fastsurfer_bids.py finished for sub-${{SUBJECT_LABEL}}"
 """
 
+    def _add_skip_validation(self, options: list, flag: Optional[str]) -> None:
+        """Append the app's validator-skip flag when the output dataset sits
+        inside the BIDS root: the validator then reads our own derivatives
+        and fails on them (study 144, FreeSurfer's fsaverage link)."""
+        bids = self.paths.get("input_dir") or (
+            f"{self.paths.get('shared_input_base', '/shared/input')}/{self.dataset_id}"
+        )
+        inside = os.path.normpath(self._resolve_output_dir()).startswith(
+            os.path.normpath(bids) + os.sep
+        )
+        if flag and inside and flag not in options:
+            options.append(flag)
+
     def _run_freesurfer_bids(self) -> str:
         """FreeSurfer-bids adapter: run.py (bids-apps/freesurfer, fs8.2
         branch, inside the container) auto-discovers a subject's sessions
@@ -650,6 +663,9 @@ echo "run_fastsurfer_bids.py finished for sub-${{SUBJECT_LABEL}}"
         """
         analysis_level = self.bids_app.get("analysis_level", "participant")
         options = _prepare_freesurfer_bids_options(self.bids_app.get("options", []))
+        self._add_skip_validation(
+            options, CATALOG["freesurfer_bids"]["skip_validation_flag"]
+        )
         container = _shell_quote(self.paths.get("container", "TODO_CONTAINER_PATH"))
 
         apptainer_args = [str(a) for a in (self.bids_app.get("apptainer_args") or [])]
@@ -766,6 +782,8 @@ echo "run.py finished for sub-${{SUBJECT_LABEL}}"
                 options.append("--eddy-config=/opt/eddy_params_gpu.json")
         else:
             apptainer_args_gpu_eddy = []
+
+        self._add_skip_validation(options, profile.get("skip_validation_flag"))
 
         if profile.get("supports_nipreps_resource_flags"):
             cpus = int(self.hpc.get("cpus", 8))

@@ -248,15 +248,19 @@ resolve_config() {
     # Optional bin dir on the DataLad server put first on PATH for the remote
     # `datalad` calls in setup (a user-owned venv; the server's system datalad
     # can be too old for its git). Empty = use the server's own.
+    # Cluster facts (configs/cluster.json); a study config only overrides.
+    local cluster_file="${CLUSTER_CONFIG:-${SCRIPT_DIR}/../configs/cluster.json}"
+    cluster_cfg() { [[ ! -f "$cluster_file" ]] || jq -r "$1 // empty | if type == \"array\" then join(\",\") else . end" "$cluster_file"; }
     REMOTE_BIN="$(jq -r '.datalad.remote_bin // ""' "$CONFIG")"
+    [[ -n "$REMOTE_BIN" ]] || REMOTE_BIN="$(cluster_cfg '.datalad.remote_bin')"
     # Nodes no job of this cohort may land on (broken mounts etc.). Exported so
     # every sbatch -- array, finish, chained batches -- honours it.
     local exclude_nodes
     exclude_nodes="$(jq -r '.hpc.exclude_nodes // "" | if type == "array" then join(",") else . end' "$CONFIG")"
+    [[ -n "$exclude_nodes" ]] || exclude_nodes="$(cluster_cfg '.hpc.exclude_nodes')"
     if [[ -n "$exclude_nodes" ]]; then export SBATCH_EXCLUDE="$exclude_nodes"; fi
-    # Healthy output repos only: finish jobs annex with one `git annex add`
-    # (see annex-slurm-finish). Inherited by every sbatch.
-    if [[ "$(jq -r '.datalad.bulk_add // false' "$CONFIG")" == "true" ]]; then export ANNEX_SLURM_BULK=1; fi
+    # Finish jobs annex in bulk unless told not to (see annex-slurm-finish).
+    if [[ "$(jq -r '.datalad.bulk_add == false' "$CONFIG")" == "true" ]]; then export ANNEX_SLURM_BULK=0; fi
     # Support both new generic key and legacy openneuro_url_template
     INPUT_URL_TPL="$(cfg '.datalad.input_url_template // .datalad.openneuro_url_template // ""')"
 
