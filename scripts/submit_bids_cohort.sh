@@ -254,6 +254,9 @@ resolve_config() {
     local exclude_nodes
     exclude_nodes="$(jq -r '.hpc.exclude_nodes // "" | if type == "array" then join(",") else . end' "$CONFIG")"
     if [[ -n "$exclude_nodes" ]]; then export SBATCH_EXCLUDE="$exclude_nodes"; fi
+    # Healthy output repos only: finish jobs annex with one `git annex add`
+    # (see annex-slurm-finish). Inherited by every sbatch.
+    if [[ "$(jq -r '.datalad.bulk_add // false' "$CONFIG")" == "true" ]]; then export ANNEX_SLURM_BULK=1; fi
     # Support both new generic key and legacy openneuro_url_template
     INPUT_URL_TPL="$(cfg '.datalad.input_url_template // .datalad.openneuro_url_template // ""')"
 
