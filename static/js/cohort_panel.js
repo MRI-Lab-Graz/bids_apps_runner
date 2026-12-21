@@ -50,6 +50,7 @@ const _cohortStorageKeyNow = () => `${lastProjectId}/${currentPipelineId || ''}`
 // Called on every project/pipeline switch (project_loader.js): a result shown
 // for another one must not keep offering "Clean up HPC data".
 function resetCohortStorageIfSwitched() {
+    window.step5Flow?.refresh();   // badges follow the switch too
     if (_cohortStorageKey === null || _cohortStorageKey === _cohortStorageKeyNow()) return;
     _cohortStorageKey = null;
     _cohortStorageOverrideKind = null;
@@ -277,6 +278,7 @@ function _cohortSetBusy(busy, command) {
         badge.className = 'badge bg-warning text-dark';
         badge.textContent = 'running';
         msg.textContent   = command;
+        window.step5Flow?.jobStarted(command, { dryRun: !!document.getElementById('cohortDryRun')?.checked });
     }
 }
 
@@ -297,6 +299,7 @@ function _cohortSetDone(status, command) {
         ? 'badge bg-secondary' : 'badge bg-danger';
     badge.textContent = status;
     msg.textContent   = `${command} finished`;
+    window.step5Flow?.jobDone(status);
 }
 
 async function runCohort(command) {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadScript } from './helpers/loadScript.js';
@@ -419,5 +419,29 @@ describe('storage result after a project/pipeline switch', () => {
         const hooks = lines.map((l, i) => [l, lines[i + 1]]).filter(([l]) => l.includes('pilotPanel.paramsChanged()'));
         expect(hooks.length).toBeGreaterThan(0);
         for (const [, next] of hooks) expect(next).toContain('resetCohortStorageIfSwitched()');
+    });
+});
+
+describe('step 5 flow notifications', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        window.step5Flow = { jobStarted: vi.fn(), jobDone: vi.fn(), refresh: vi.fn() };
+    });
+    afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        delete window.step5Flow;
+    });
+
+    it('reports a tracked job and its outcome', () => {
+        cohortTrackJob('1', 'setup');
+        expect(window.step5Flow.jobStarted).toHaveBeenCalledWith('setup', { dryRun: false });
+        _cohortSetDone('failed', 'setup');
+        expect(window.step5Flow.jobDone).toHaveBeenCalledWith('failed');
+    });
+
+    it('refreshes the flow on a project/pipeline switch, even with no storage result shown', () => {
+        resetCohortStorageIfSwitched();
+        expect(window.step5Flow.refresh).toHaveBeenCalled();
     });
 });

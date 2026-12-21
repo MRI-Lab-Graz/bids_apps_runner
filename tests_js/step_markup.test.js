@@ -50,6 +50,17 @@ describe('Run App step markup', () => {
         }
     });
 
+    it('wires step5_flow.js to the pilot panel, readiness and HPC preflight', () => {
+        const tag = html.indexOf('js/step5_flow.js');
+        expect(tag).toBeGreaterThan(-1);
+        expect(tag).toBeLessThan(html.indexOf('js/pilot_panel.js'));
+        expect(html.indexOf('window.step5Flow = initStep5Flow')).toBeLessThan(html.indexOf('window.pilotPanel = initPilotPanel'));
+        for (const s of ['onState: (s) => window.step5Flow?.setPilot(s)', 'window.step5Flow?.setReadiness(d, p)',
+            'window.step5Flow?.setReadiness(null, p)', 'window.step5Flow?.refresh()']) {
+            expect(html, s).toContain(s);
+        }
+    });
+
     it('gives every HPC preflight check an id', () => {
         const start = html.indexOf('function evaluateHpcPreflight');
         const body = html.slice(start, html.indexOf('function updateHpcPreflightPanel', start));

@@ -1845,6 +1845,7 @@
     <script src="{{ url_for('static', filename='js/cohort_panel.js') }}"></script>
     <!-- Pilot gate panel (pick/run/verify/waive the pilot subject; gates
          the cohort Submit button). Needs escapeHtml from the inline script. -->
+    <script src="{{ url_for('static', filename='js/step5_flow.js') }}"></script>
     <script src="{{ url_for('static', filename='js/pilot_panel.js') }}"></script>
     <!-- Advanced: SLURM Settings form <-> project config round-trip
          (loadHpcSettingsToForm/getHpcSettingsFromForm) -- same pattern as
@@ -4804,6 +4805,12 @@
                 window.stepBar.refresh();
                 window.stepBar.startPolling(20000);
             }
+            // Step 5 substep badges + resource recap (static/js/step5_flow.js).
+            if (typeof initStep5Flow === 'function') {
+                window.step5Flow = initStep5Flow({
+                    getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
+                });
+            }
             if (typeof initPilotPanel === 'function' && document.getElementById('pilotGatePanel')) {
                 window.pilotPanel = initPilotPanel({
                     containerId: 'pilotGatePanel',
@@ -4820,6 +4827,7 @@
                         }
                         return d;
                     },
+                    onState: (s) => window.step5Flow?.setPilot(s),
                     canRun: () => _requireSavedProjectForHpc('running the pilot'),
                     isBusy: () => typeof cohortJobActive === 'function' && cohortJobActive(),
                     onJobStarted: (d, cmd) => { if (d && d.job_id && typeof cohortTrackJob === 'function') cohortTrackJob(d.job_id, cmd || 'submit'); },
@@ -4848,8 +4856,14 @@
                         pipeline_id: currentPipelineId,
                         max_concurrent: document.getElementById('cohort_max_concurrent')?.value,
                     }),
-                    onData: (d, p) => window.stepBar && window.stepBar.setServer('serverCohort', d, p),
-                    onError: (p) => window.stepBar && window.stepBar.setServer('serverCohort', null, p),
+                    onData: (d, p) => {
+                        window.stepBar?.setServer('serverCohort', d, p);
+                        window.step5Flow?.setReadiness(d, p);
+                    },
+                    onError: (p) => {
+                        window.stepBar?.setServer('serverCohort', null, p);
+                        window.step5Flow?.setReadiness(null, p);
+                    },
                 });
                 cohortReadiness.refresh();
                 if (window.stepBar) window.stepBar.panels.cohort = cohortReadiness;
@@ -5033,6 +5047,7 @@
         }
 
         function updateHpcPreflightPanel() {
+            window.step5Flow?.refresh();
             const panel = document.getElementById('hpcPreflightPanel');
             const badge = document.getElementById('hpcPreflightBadge');
             const list = document.getElementById('hpcPreflightList');
