@@ -102,8 +102,12 @@ describe('Run App step markup', () => {
         expect(precedes(q('[data-substep="status"]'), btn)).toBe(true);
         expect(precedes(btn, q('#cohortStoragePanel'))).toBe(true);
     });
-    it('keeps the local run buttons visible: first header of #localRunPanel is opened on load', () => {
-        expect(q('#localRunPanel').firstElementChild.getAttribute('data-step')).toBe('5');
-        expect(html).toMatch(/buildSectionAccordion\(document\.getElementById\('localRunPanel'\)\);[^]{0,200}#localRunPanel \.main-accordion-header'\)\?\.click\(\)/);
+    it('keeps the local run action bar out of any accordion: Step 5 header is not a direct child', () => {
+        const panel = q('#localRunPanel');
+        const header = panel.querySelector('.section-header[data-step="5"]');
+        expect(header.parentElement).toBe(panel.firstElementChild);
+        expect(header.parentElement).not.toBe(panel);
+        expect(header.parentElement.children).toHaveLength(1);
+        expect(html).not.toContain("#localRunPanel .main-accordion-header");
     });
 });

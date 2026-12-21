@@ -1071,7 +1071,8 @@
                 </div>
 
                 <div id="localRunPanel">
-                <div class="section-header" data-step="5">Step 5 · Execution</div>
+                <!-- Wrapped so buildSectionAccordion skips it: an accordion would stop the action bar sticking -->
+                <div><div class="section-header" data-step="5">Step 5 · Execution</div></div>
                 <div id="runnerActiveRunsNotice" class="alert py-2 px-3 small mb-3" style="display:none;"></div>
                 <div id="runnerOptionsLoadStatus" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;"></div>
                 <div id="runnerPreflightPanel" class="alert alert-secondary py-2 px-3 small mb-3">
@@ -4761,8 +4762,6 @@
             buildSectionAccordion(document.getElementById('sharedRunSection'));
             buildSectionAccordion(document.getElementById('runnerCardBody'));
             buildSectionAccordion(document.getElementById('localRunPanel'));
-            // Run buttons live in the first section: keep it open.
-            document.querySelector('#localRunPanel .main-accordion-header')?.click();
             buildSectionAccordion(document.getElementById('hpcConfigEditorBody'));
             initializeRunnerPreflightTracking();
             initializeCheckPreflightTracking();

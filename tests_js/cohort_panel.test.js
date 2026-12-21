@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadScript } from './helpers/loadScript.js';
 
 const FIXTURE_HTML = `
@@ -353,5 +355,69 @@ describe('runCohort (pilot moved to the pilot panel)', () => {
         _cohortSetDone('completed', 'submit');
         expect(window.pilotPanel.updateSubmitGate).toHaveBeenCalled();
         delete window.pilotPanel;
+    });
+});
+
+describe('storage result after a project/pipeline switch', () => {
+    const el = (id) => document.getElementById(id);
+    const reply = { output_cloned: true, can_reclaim: true, output_sync: { ok: true } };
+    const render = async () => {
+        window.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve(reply) });
+        await checkCohortStorageSync();
+        el('cohortStorageForceUnverified').checked = true;
+        window.fetch.mockClear();
+    };
+    const expectReset = () => {
+        expect(el('cohortStoragePanel').style.display).toBe('none');
+        expect(el('cohortCleanupStorageBtn').style.display).toBe('none');
+        expect(el('cohortStorageForceUnverified').checked).toBe(false);
+        expect(window.fetch).not.toHaveBeenCalled();
+    };
+
+    it.each([['lastProjectId', 'proj-2'], ['currentPipelineId', 'other']])(
+        'hides and resets the panel when %s changes, without checking', async (name, value) => {
+            await render();
+            window[name] = value;
+            resetCohortStorageIfSwitched();
+            expectReset();
+        });
+
+    it('keeps the panel when nothing switched (e.g. a save)', async () => {
+        await render();
+        resetCohortStorageIfSwitched();
+        expect(el('cohortStoragePanel').style.display).toBe('block');
+        expect(el('cohortCleanupStorageBtn').style.display).toBe('inline-flex');
+    });
+
+    it('drops a reply that arrives after the switch', async () => {
+        let answer;
+        window.fetch = vi.fn().mockReturnValue(new Promise((r) => { answer = r; }));
+        const running = checkCohortStorageSync();
+        window.lastProjectId = 'proj-2';
+        resetCohortStorageIfSwitched();
+        answer({ json: () => Promise.resolve(reply) });
+        await running;
+        expect(el('cohortStoragePanel').style.display).toBe('none');
+        expect(el('cohortCleanupStorageBtn').style.display).toBe('none');
+    });
+
+    it('is reset by the pipeline fallback in project_loader.js', async () => {
+        await render();
+        loadScript('project_loader.js');
+        document.body.insertAdjacentHTML('beforeend',
+            '<div id="runnerPipelineSection"><select id="active_pipeline_select"></select></div>');
+        window.currentProjectPipelines = { other: { name: 'Other' } };
+        window.currentPipelineId = 'gone';
+        renderPipelinePresetSelector();
+        expect(window.currentPipelineId).toBe('other');
+        expectReset();
+    });
+
+    it('is reset everywhere the pilot panel hears of a switch', () => {
+        const src = fs.readFileSync(path.resolve(__dirname, '../static/js/project_loader.js'), 'utf8');
+        const lines = src.split('\n');
+        const hooks = lines.map((l, i) => [l, lines[i + 1]]).filter(([l]) => l.includes('pilotPanel.paramsChanged()'));
+        expect(hooks.length).toBeGreaterThan(0);
+        for (const [, next] of hooks) expect(next).toContain('resetCohortStorageIfSwitched()');
     });
 });

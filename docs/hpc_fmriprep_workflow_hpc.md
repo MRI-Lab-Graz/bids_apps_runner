@@ -86,7 +86,7 @@ are skipped automatically (`--resume` behaviour).
 ### GUI
 1. Open the **HPC** tab → expand **OpenNeuro Cohort** panel
 2. Confirm config path is `configs/fmriprep_openneuro_hpc.json`
-3. Click **1. Setup**
+3. Click **Setup**
 
 ### CLI
 ```bash
@@ -115,7 +115,7 @@ For each dataset the script:
 
 ### GUI
 1. Optionally check **Dry run** to preview without submitting
-2. Click **2. Submit**
+2. Click **Submit**
 
 ### CLI
 ```bash
@@ -139,7 +139,7 @@ Job IDs are written to `logs/submission_YYYYMMDD_HHMMSS.log`.
 ## Step 5 — Monitor
 
 ### GUI
-Click **3. Status** in the Cohort panel — queries `squeue` for all submitted jobs.
+Click **Status** in the Cohort panel — queries `squeue` for all submitted jobs.
 
 ### CLI
 ```bash

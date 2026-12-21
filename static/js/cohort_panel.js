@@ -43,6 +43,22 @@ function _renderMissingItemsList(missingItems, max) {
     return html;
 }
 
+// project/pipeline the panel's current content belongs to
+let _cohortStorageKey = null;
+const _cohortStorageKeyNow = () => `${lastProjectId}/${currentPipelineId || ''}`;
+
+// Called on every project/pipeline switch (project_loader.js): a result shown
+// for another one must not keep offering "Clean up HPC data".
+function resetCohortStorageIfSwitched() {
+    if (_cohortStorageKey === null || _cohortStorageKey === _cohortStorageKeyNow()) return;
+    _cohortStorageKey = null;
+    _cohortStorageOverrideKind = null;
+    for (const id of ['cohortStoragePanel', 'cohortCleanupStorageBtn', 'cohortStorageForceUnverifiedWrap']) {
+        document.getElementById(id).style.display = 'none';
+    }
+    document.getElementById('cohortStorageForceUnverified').checked = false;
+}
+
 async function checkCohortStorageSync() {
     const panel = document.getElementById('cohortStoragePanel');
     const badge = document.getElementById('cohortStorageBadge');
@@ -63,6 +79,7 @@ async function checkCohortStorageSync() {
     forceWrap.style.display = 'none';
     forceCheckbox.checked = false;
     _cohortStorageOverrideKind = null;
+    const key = _cohortStorageKey = _cohortStorageKeyNow();
 
     const maxConcurrent = document.getElementById('cohort_max_concurrent').value || 50;
     const params = new URLSearchParams({
@@ -76,6 +93,7 @@ async function checkCohortStorageSync() {
         const resp = await fetch(`/cohort/check_storage_sync?${params}`);
         data = await resp.json();
     } catch (err) {
+        if (key !== _cohortStorageKeyNow()) return;
         _cohortStorageSyncCheck = { checking: false, error: 'Request failed: ' + err, canReclaim: false };
         badge.className = 'badge bg-danger';
         badge.textContent = 'Error';
@@ -83,6 +101,7 @@ async function checkCohortStorageSync() {
         return;
     }
 
+    if (key !== _cohortStorageKeyNow()) return;   // switched while waiting
     _cohortStorageSyncCheck.checking = false;
     _cohortStorageSyncCheck.canReclaim = !!data.can_reclaim;
     _cohortStorageSyncCheck.completeness = data.completeness || null;

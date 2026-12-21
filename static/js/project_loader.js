@@ -177,6 +177,7 @@ function renderPipelinePresetSelector() {
     } else if (pipelineIds.length > 0) {
         currentPipelineId = pipelineIds[0];
         if (window.pilotPanel) pilotPanel.paramsChanged();
+        if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
         selectEl.value = currentPipelineId;
     }
 
@@ -223,6 +224,7 @@ function setNavbarProjectName(name) {
 async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
+    if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     const markDirty = !!options.markDirty;
     const loadToken = ++activeProjectLoadToken;
     const safeEntry = normalizePipelineEntry(
@@ -378,6 +380,7 @@ async function switchActivePipelineById(pipelineId, options = {}) {
 
     currentPipelineId = nextId;
     if (window.pilotPanel) pilotPanel.paramsChanged();
+    if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     if (selectEl) {
         selectEl.value = currentPipelineId;
     }
@@ -1163,12 +1166,14 @@ function _renderDynamicOptionsFromHelpData(
 async function applyProjectData(project, projectIdOverride) {
     if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
+    if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     // Load project config into the form
     const cfg = project.config && typeof project.config === 'object' ? project.config : {};
     const pipelineState = ensureProjectPipelineState(cfg);
     currentProjectPipelines = pipelineState.pipelines;
     currentPipelineId = pipelineState.activePipeline;
     if (window.pilotPanel) pilotPanel.paramsChanged();
+    if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
 
     const activeEntry =
         currentProjectPipelines[currentPipelineId] ||
@@ -1181,6 +1186,7 @@ async function applyProjectData(project, projectIdOverride) {
     // Store project info early so navbar updates immediately
     lastProjectId = projectIdOverride || project.id || '';
     if (window.pilotPanel) pilotPanel.paramsChanged();
+    if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     // The project we just loaded already has a project.json on disk at this
     // deterministic path -- treat it as "saved" immediately (hasUnsavedProjectChanges()
     // separately guards against acting on subsequent unsaved edits).
@@ -1423,6 +1429,7 @@ async function deleteProject(projectId, projectName = '') {
                 currentProjectPipelines = {};
                 currentPipelineId = '';
                 if (window.pilotPanel) pilotPanel.paramsChanged();
+                if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
                 lastProjectSavedAt = '';
                 lastProjectSavePath = '';
                 lastSavedPath = '';
