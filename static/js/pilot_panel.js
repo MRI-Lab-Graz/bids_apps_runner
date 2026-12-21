@@ -212,7 +212,7 @@
       try {
         var r = await post('/cohort/run', { command: 'submit', pilot: true, pilot_subject: subject, project_id: q.params.project_id, pipeline_id: q.params.pipeline_id });
         note = r && r.warning ? r.warning : (r && r.pilot_marker === false ? 'Pilot marker was not written; the gate cannot be satisfied by this run.' : '');
-        if (typeof opts.onJobStarted === 'function') opts.onJobStarted(r, 'submit');
+        if (typeof opts.onJobStarted === 'function') opts.onJobStarted(r, 'pilot');   // label only; the server command is submit
       } catch (e) {
         note = 'Run pilot failed: ' + (e && e.message ? e.message : e);
       } finally {

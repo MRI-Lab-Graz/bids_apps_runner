@@ -121,4 +121,16 @@ describe('Run App step markup', () => {
         expect(header.parentElement.children).toHaveLength(1);
         expect(html).not.toContain("#localRunPanel .main-accordion-header");
     });
+    it('keeps #statusAlert outside both run panels', () => {
+        const alert = q('#statusAlert');
+        expect(alert.closest('#localRunPanel, #hpcRunPanel')).toBeNull();
+        expect(precedes(alert, q('#runModeChooser'))).toBe(true);
+    });
+    it('wires the execution target into the step bar and cohort readiness', () => {
+        for (const s of ['getClientHpc: hpcChecksForTarget(evaluateHpcPreflight)',
+            'skipSource: isSkippedStepSource', 'startCohortReadiness(cohortReadiness)']) {
+            expect(html, s).toContain(s);
+        }
+        expect(html).not.toContain('cohortReadiness.startPolling');
+    });
 });

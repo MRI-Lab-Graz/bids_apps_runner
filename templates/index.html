@@ -1048,6 +1048,9 @@
                 <!-- ═══════════════════════════════════════════════════════════
                      EXECUTION  (choose how to run everything specified above)
                 ═══════════════════════════════════════════════════════════ -->
+                <!-- Outside both run panels: one of them is always hidden -->
+                <div id="statusAlert" style="display:none; padding: 15px; margin-bottom: 25px; border-radius: 8px; text-align: center; font-weight: 600;"></div>
+
                 <!-- Hidden by static/js/execution_target.js when the host supports only one mode -->
                 <div id="runModeChooser">
                     <p class="text-muted small mb-3">
@@ -1249,8 +1252,6 @@
                         </div>
                     </div>
                 </div>
-
-                <div id="statusAlert" style="display:none; padding: 15px; margin-bottom: 25px; border-radius: 8px; text-align: center; font-weight: 600;"></div>
 
                 <!-- Terminal -->
                 <div class="terminal-container">
@@ -4796,7 +4797,8 @@
                 window.stepBar = initStepBar({
                     containerId: 'stepBar',
                     getClientRunner: () => window.stepApply ? stepApply.withApplyCheck(evaluateRunnerPreflight()) : evaluateRunnerPreflight(),
-                    getClientHpc: evaluateHpcPreflight,
+                    getClientHpc: hpcChecksForTarget(evaluateHpcPreflight),
+                    skipSource: isSkippedStepSource,
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
                     fetchFs: (p) => fetch('/run_readiness/fs?' + new URLSearchParams(
                         Object.fromEntries(Object.entries(p).filter(([, v]) => v))).toString(),
@@ -4865,9 +4867,7 @@
                         window.step5Flow?.setReadiness(null, p);
                     },
                 });
-                cohortReadiness.refresh();
-                if (window.stepBar) window.stepBar.panels.cohort = cohortReadiness;
-                cohortReadiness.startPolling(20000);
+                startCohortReadiness(cohortReadiness);
             }
         });
 

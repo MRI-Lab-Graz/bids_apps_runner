@@ -348,7 +348,14 @@ async function runCohort(command) {
         return;
     }
 
-    const data = await resp.json();
+    let data;
+    try {
+        data = await resp.json();
+    } catch (err) {
+        logHPC(`Unreadable server reply (HTTP ${resp.status}): ${err}`, true);
+        _cohortSetDone('failed', command);
+        return;
+    }
     if (!resp.ok || data.error) {
         logHPC(data.error || 'Unknown error', true);
         _cohortSetDone('failed', command);

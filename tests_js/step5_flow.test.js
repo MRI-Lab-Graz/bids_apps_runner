@@ -130,6 +130,23 @@ describe('initStep5Flow', () => {
         expect(badge('submit').textContent).toBe('ready');
     });
 
+    it('ignores only the pilot_done check on a dry run', () => {
+        const pilotDone = { id: 'pilot_done', label: 'Pilot run', ok: false, blocking: true };
+        const dry = (checked) => {
+            el('cohortDryRun').checked = checked;
+            el('cohortDryRun').dispatchEvent(new Event('change'));
+        };
+        flow.setPilot({ state: 'not_run' });
+        flow.setReadiness({ ready: false, checks: [pilotDone] }, params);
+        expect(badge('submit').textContent).toBe('Pilot run');
+        dry(true);
+        expect(badge('submit').textContent).toBe('ready');
+        flow.setReadiness({ ready: false, checks: [pilotDone,
+            { id: 'bids', label: 'BIDS folder', ok: false, blocking: true }] }, params);
+        expect(badge('submit').textContent).toBe('BIDS folder');
+        expect(badge('submit').className).toContain('bg-danger');
+    });
+
     it('never interprets a reason as markup', () => {
         flow.setPilot({ state: 'stale', detail: '<b>x</b>' });
         flow.setReadiness({ ready: true, checks: [] }, params);

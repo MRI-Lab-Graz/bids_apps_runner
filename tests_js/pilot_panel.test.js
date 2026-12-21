@@ -136,7 +136,7 @@ describe('Run pilot', () => {
         await panel.runPilot();
         const c = calls.find((x) => x.url === '/cohort/run');
         expect(JSON.parse(c.init.body)).toEqual({ command: 'submit', pilot: true, pilot_subject: 'sub-02', project_id: 'p', pipeline_id: 'a' });
-        expect(onJobStarted).toHaveBeenCalledWith(expect.objectContaining({ job_id: 'j1' }), 'submit');
+        expect(onJobStarted).toHaveBeenCalledWith(expect.objectContaining({ job_id: 'j1' }), 'pilot');
     });
 
     it('asks to confirm overwrite and sends nothing if declined', async () => {

@@ -39,8 +39,12 @@
 
     function gate(p, r) {
       if (!p || !r) return null;
-      var allowed = !!r.ready && (p.state === 'done' || p.state === 'waived' || dryChecked());
-      var blocker = (r.checks || []).find(function (c) { return !c.ok && c.blocking; });
+      var dry = dryChecked();
+      // The server is never ready without a pilot (pilot_done); a dry run needs none.
+      var blocker = (r.checks || []).find(function (c) {
+        return !c.ok && c.blocking && !(dry && c.id === 'pilot_done');
+      });
+      var allowed = dry ? !blocker : !!r.ready && (p.state === 'done' || p.state === 'waived');
       return { allowed: allowed, reason: (blocker && blocker.label) || p.detail || 'Pilot gate: ' + p.state };
     }
 

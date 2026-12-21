@@ -12,7 +12,7 @@
  *   bar.startPolling(20000);  // fs tick; skipped while one is in flight
  *   bar.jumpToField('bids_folder');
  *
- * Every render passes ALL FIVE sources to mergeChecks; a source that has not
+ * Every render passes all five sources (minus opts.skipSource) to mergeChecks; a source that has not
  * loaded or failed is ok:false so the bar is grey, never falsely green.
  */
 (function (global) {
@@ -103,7 +103,8 @@
     }
 
     function render() {
-      last = global.mergeChecks(SOURCES.map(function (s) { return data[s]; }));
+      var used = SOURCES.filter(function (s) { return !(opts.skipSource && opts.skipSource(s)); });
+      last = global.mergeChecks(used.map(function (s) { return data[s]; }));
       renderHeaders(last.steps);
       if (!container) return;
       if (selected == null) {

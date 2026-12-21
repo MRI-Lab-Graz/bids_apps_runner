@@ -350,6 +350,16 @@ describe('runCohort (pilot moved to the pilot panel)', () => {
         vi.useRealTimers();
     });
 
+    it('resolves the job as failed on a non-JSON reply', async () => {
+        window.step5Flow = { jobStarted: vi.fn(), jobDone: vi.fn(), refresh: vi.fn() };
+        window.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500, json: () => Promise.reject(new SyntaxError('Unexpected token <')) });
+        await runCohort('submit');
+        expect(window.step5Flow.jobDone).toHaveBeenCalledWith('failed');
+        expect(document.getElementById('cohortSubmitBtn').disabled).toBe(false);
+        expect(window.logHPC).toHaveBeenCalledWith(expect.stringContaining('500'), true);
+        delete window.step5Flow;
+    });
+
     it('re-applies the pilot gate when a job finishes', () => {
         window.pilotPanel = { updateSubmitGate: vi.fn() };
         _cohortSetDone('completed', 'submit');
