@@ -1550,41 +1550,6 @@
                                         </div>
                                     </div>
                                 </div>
-
-                                <div class="section-header" data-step="5">Step 5 · Preview &amp; Submit</div>
-                                <p class="text-muted small mb-2">
-                                    Runs this project's BIDS app exactly as a local run would
-                                    (<code>scripts/run_bids_apps.py</code>), just submitted via
-                                    <code>sbatch</code> on a compute node instead of executed here directly.
-                                </p>
-                                <div class="d-flex gap-2 mb-3">
-                                    <button class="btn btn-outline-secondary" id="hpcPreviewBtn" onclick="toggleHPCPreview()">
-                                        <i class="fas fa-eye me-2"></i>Preview SLURM Script
-                                    </button>
-                                    <button class="btn btn-danger" id="hpcSubmitBtn" onclick="submitHPCJob()">
-                                        <i class="fas fa-paper-plane me-2"></i>Submit to SLURM
-                                    </button>
-                                </div>
-
-                                <div id="hpcScriptPreview" style="display:none;">
-                                    <pre id="hpcScriptContent" style="background: #1e1e1e; color: #d4d4d4; padding: 20px; border-radius: 8px; max-height: 400px; overflow-y: auto; font-family: 'Consolas', monospace; font-size: 0.85rem;"></pre>
-                                </div>
-
-                                <div id="hpcSubmitStatus" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;"></div>
-
-                                <!-- Job output log viewer -->
-                                <div id="hpcJobLogPanel" style="display:none;" class="mt-3">
-                                    <div class="d-flex justify-content-between align-items-center mb-1">
-                                        <span class="text-muted small fw-bold">JOB OUTPUT LOG</span>
-                                        <div class="d-flex gap-2 align-items-center">
-                                            <span id="hpcJobLogPath" class="text-muted" style="font-size:0.75rem;"></span>
-                                            <button class="btn btn-sm btn-outline-secondary" onclick="refreshHpcJobLog()">
-                                                <i class="fas fa-sync me-1"></i>Refresh
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <pre id="hpcJobLogOutput" class="utility-log" style="min-height:120px; max-height:300px; overflow-y:auto; font-size:0.8rem;"></pre>
-                                </div>
                             </div>
                         </div>
                     </div>
@@ -4874,9 +4839,6 @@
         // HPC/SLURM Functions
         // ============================================================================
         
-        let hpcCurrentScript = '';
-        let hpcCurrentJobId = null;
-        let hpcTrackedJobs = [];
         var currentProjectConfig = null;
         let hpcPreflightUpdateScheduled = false;
         let hpcSaveInProgress = false;
@@ -5093,13 +5055,6 @@
                     : (state.dirty ? 'Discard unsaved HPC edits.' : 'No unsaved HPC edits.');
             }
 
-            const previewBtn = document.getElementById('hpcPreviewBtn');
-            if (previewBtn) {
-                previewBtn.disabled = !state.ready;
-                previewBtn.title = state.ready
-                    ? 'Preview generated SLURM script.'
-                    : 'Fix HPC preflight checks before previewing script.';
-            }
             if (window.stepBar) window.stepBar.refreshClient();
         }
 
@@ -5649,204 +5604,6 @@
                 return false;
             }
             return true;
-        }
-
-        async function _generateHpcScript() {
-            const hpcSettings = getHpcSettingsFromForm();
-            if (!hpcSettings) return null;
-
-            const payload = { config_path: lastSavedPath, hpc: hpcSettings };
-            if (lastProjectId) {
-                payload.project_id = lastProjectId;
-                payload.pipeline_id = currentPipelineId || '';
-            }
-
-            const resp = await fetch('/generate_hpc_script', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const data = await resp.json();
-            if (!resp.ok || data.error) {
-                logHPC((data.error || 'Failed to generate SLURM script.') + (data.details ? ': ' + data.details : ''), true);
-                return null;
-            }
-            return data;
-        }
-
-        async function toggleHPCPreview() {
-            const preview = document.getElementById('hpcScriptPreview');
-            if (!preview) return;
-
-            if (preview.style.display !== 'none') {
-                preview.style.display = 'none';
-                scheduleHpcPreflightRefresh();
-                return;
-            }
-
-            if (!_requireSavedProjectForHpc('previewing the SLURM script')) return;
-
-            logHPC('Generating SLURM script preview...');
-            const result = await _generateHpcScript();
-            if (!result) return;
-
-            document.getElementById('hpcScriptContent').textContent = result.script;
-            preview.style.display = 'block';
-            logHPC(`Preview generated (uses runtime config: ${result.runtime_config_path})`);
-            scheduleHpcPreflightRefresh();
-        }
-
-        let _hpcSubmitInProgress = false;
-
-        async function submitHPCJob() {
-            if (_hpcSubmitInProgress) return;
-            const statusEl = document.getElementById('hpcSubmitStatus');
-            const btn = document.getElementById('hpcSubmitBtn');
-
-            if (!_requireSavedProjectForHpc('submitting a SLURM job')) return;
-
-            _hpcSubmitInProgress = true;
-            btn.disabled = true;
-            statusEl.style.display = 'block';
-            statusEl.className = 'alert alert-info py-2 px-3 small mb-3';
-            statusEl.textContent = 'Generating SLURM script...';
-            logHPC('Generating SLURM script for submission...');
-
-            try {
-                const generated = await _generateHpcScript();
-                if (!generated) {
-                    statusEl.className = 'alert alert-danger py-2 px-3 small mb-3';
-                    statusEl.textContent = 'Failed to generate SLURM script. See console output below.';
-                    return;
-                }
-
-                document.getElementById('hpcScriptContent').textContent = generated.script;
-                document.getElementById('hpcScriptPreview').style.display = 'block';
-
-                statusEl.textContent = 'Submitting to sbatch...';
-                logHPC(`Submitting ${generated.script_path} via sbatch...`);
-
-                const resp = await fetch('/submit_hpc_job', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ script_path: generated.script_path })
-                });
-                const data = await resp.json();
-                if (!resp.ok || data.error) {
-                    statusEl.className = 'alert alert-danger py-2 px-3 small mb-3';
-                    statusEl.textContent = data.error || 'Submission failed.';
-                    logHPC(data.error || 'Submission failed.', true);
-                    return;
-                }
-
-                statusEl.className = 'alert alert-success py-2 px-3 small mb-3';
-                statusEl.textContent = `Submitted as SLURM job ${data.job_id}. Tracking status below...`;
-                logHPC(`Submitted batch job ${data.job_id}`);
-                _pollHpcJobStatus(data.job_id, statusEl);
-            } catch (err) {
-                statusEl.className = 'alert alert-danger py-2 px-3 small mb-3';
-                statusEl.textContent = 'Submission request failed: ' + err.message;
-                logHPC('Submission request failed: ' + err.message, true);
-            } finally {
-                _hpcSubmitInProgress = false;
-                btn.disabled = false;
-                scheduleHpcPreflightRefresh();
-            }
-        }
-
-        let _hpcCurrentJobId = null;
-        let _hpcCurrentLogPattern = null;
-
-        function _pollHpcJobStatus(jobId, statusEl) {
-            _hpcCurrentJobId = jobId;
-            _hpcCurrentLogPattern = (document.getElementById('hpc_output_pattern').value || '').trim() || null;
-
-            const SLURM_COLORS = {
-                RUNNING: 'alert-info', PENDING: 'alert-secondary', COMPLETING: 'alert-info',
-                COMPLETED: 'alert-success', FAILED: 'alert-danger', CANCELLED: 'alert-warning',
-                TIMEOUT: 'alert-warning', NODE_FAIL: 'alert-danger', OUT_OF_MEMORY: 'alert-danger',
-            };
-
-            const poll = async () => {
-                try {
-                    const resp = await fetch('/get_hpc_job_status', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ job_ids: [String(jobId)] })
-                    });
-                    const data = await resp.json();
-                    const job = (data.jobs || [])[0];
-
-                    if (!job) {
-                        // sacct returned nothing either — truly unknown
-                        statusEl.style.display = 'block';
-                        statusEl.className = 'alert alert-warning py-2 px-3 small mb-3';
-                        statusEl.textContent = `Job ${jobId}: status unknown (not in queue, sacct returned nothing). Check the log file manually.`;
-                        logHPC(`Job ${jobId}: status unknown after leaving queue.`);
-                        return;
-                    }
-
-                    const st = (job.status || '').toUpperCase().split(' ')[0];
-                    const colorClass = SLURM_COLORS[st] || 'alert-secondary';
-                    statusEl.style.display = 'block';
-                    statusEl.className = `alert ${colorClass} py-2 px-3 small mb-3`;
-
-                    if (job.final) {
-                        // Job is done — show final state
-                        const exitInfo = job.exit_code ? ` · exit ${job.exit_code}` : '';
-                        const elapsed = job.elapsed ? ` · elapsed ${job.elapsed}` : '';
-                        statusEl.textContent = `Job ${jobId}: ${st}${exitInfo}${elapsed}`;
-                        logHPC(`Job ${jobId} finished: ${st}${exitInfo}${elapsed}`, st !== 'COMPLETED');
-                        // Show log tail
-                        if (_hpcCurrentLogPattern) {
-                            fetchHpcJobLog(jobId, _hpcCurrentLogPattern);
-                        }
-                    } else {
-                        // Still running or pending
-                        const time = job.time ? ` · ${job.time} elapsed` : '';
-                        statusEl.textContent = `Job ${jobId}: ${st}${time}`;
-                        logHPC(`Job ${jobId} status: ${st}`);
-                        // Also refresh log while running
-                        if (st === 'RUNNING' && _hpcCurrentLogPattern) {
-                            fetchHpcJobLog(jobId, _hpcCurrentLogPattern);
-                        }
-                        setTimeout(poll, 15000);
-                    }
-                } catch (err) {
-                    logHPC(`Status check failed for job ${jobId}: ` + err.message, true);
-                }
-            };
-            poll();
-        }
-
-        async function fetchHpcJobLog(jobId, logPattern) {
-            const panel = document.getElementById('hpcJobLogPanel');
-            const logEl = document.getElementById('hpcJobLogOutput');
-            const pathEl = document.getElementById('hpcJobLogPath');
-            try {
-                const resp = await fetch('/get_hpc_job_log', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ job_id: String(jobId), log_pattern: logPattern, lines: 60 }),
-                });
-                const data = await resp.json();
-                if (data.error) {
-                    if (panel) panel.style.display = 'block';
-                    if (logEl) logEl.textContent = data.error;
-                    return;
-                }
-                if (panel) panel.style.display = 'block';
-                if (logEl) { logEl.textContent = data.tail || '(log is empty)'; logEl.scrollTop = logEl.scrollHeight; }
-                if (pathEl) pathEl.textContent = data.log_path || '';
-            } catch (err) {
-                if (logEl) logEl.textContent = 'Could not fetch log: ' + err;
-            }
-        }
-
-        function refreshHpcJobLog() {
-            if (_hpcCurrentJobId && _hpcCurrentLogPattern) {
-                fetchHpcJobLog(_hpcCurrentJobId, _hpcCurrentLogPattern);
-            }
         }
 
         // ── Run-mode toggle ───────────────────────────────────────────────────────

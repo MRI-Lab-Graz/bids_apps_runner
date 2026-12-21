@@ -1,5 +1,7 @@
 # GUI Integration for HPC (Current)
 
+**Retired (2026-12):** the single-job routes and UI described here were removed; use the BIDS App Cohort panel.
+
 The HPC tab provides:
 
 - Environment check (SLURM/DataLad/Git/Apptainer availability)

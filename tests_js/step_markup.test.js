@@ -10,7 +10,7 @@ const MAP = {
     'Container & Tools': 2, 'Data Locations': 2,
     'QSIRecon Settings': 3, 'App-Specific Arguments': 3, 'Custom Options & Mounts': 3,
     'Execution Parameters': 4, 'Runner Overrides': 4, 'Resource Controls': 4,
-    'Execution': 5, 'Preview & Submit': 5,
+    'Execution': 5,
 };
 
 describe('Run App step markup', () => {
@@ -21,9 +21,9 @@ describe('Run App step markup', () => {
         expect(bar.compareDocumentPosition(notice) & 4).toBeTruthy(); // notice follows bar
     });
 
-    it('marks all ten section headers with data-step and "Step N · title"', () => {
+    it('marks all nine section headers with data-step and "Step N · title"', () => {
         const headers = [...runner.querySelectorAll('.section-header')];
-        expect(headers).toHaveLength(10);
+        expect(headers).toHaveLength(9);
         for (const h of headers) {
             const n = Number(h.getAttribute('data-step'));
             expect(n).toBeGreaterThanOrEqual(1);
@@ -40,6 +40,13 @@ describe('Run App step markup', () => {
         const b = html.indexOf('js/step_bar.js');
         expect(a).toBeGreaterThan(-1);
         expect(b).toBeGreaterThan(a);
+    });
+
+    it('has no single-job submit path left', () => {
+        for (const s of ['hpcSubmitBtn', 'hpcPreviewBtn', 'hpcJobLogPanel', 'submitHPCJob', 'toggleHPCPreview',
+            'generate_hpc_script', 'submit_hpc_job', 'get_hpc_job_status', 'get_hpc_job_log']) {
+            expect(html, s).not.toContain(s);
+        }
     });
 
     it('gives every HPC preflight check an id', () => {

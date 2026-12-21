@@ -1,5 +1,7 @@
 # HPC GUI Technical Notes (Current)
 
+**Retired (2026-12):** the single-job routes and UI described here were removed; use the BIDS App Cohort panel.
+
 ## Scope
 
 The HPC tab is now an Advanced editor for SLURM settings stored in project.json.

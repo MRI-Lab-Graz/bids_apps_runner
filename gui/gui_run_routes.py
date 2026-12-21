@@ -516,7 +516,7 @@ def register_run_routes(
 
             # --local forces prism_runner's local execution path even if this
             # project also carries a saved "hpc" section (e.g. SLURM settings
-            # used by the separate single-job/array submission routes) --
+            # used by the separate array submission routes) --
             # without it, prism_runner would auto-detect "HPC mode" from that
             # section's mere presence and route into the unrelated legacy
             # per-subject prism_hpc.py path instead of running locally here.
