@@ -9,7 +9,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "submit_bids_cohort.sh"
 
 
-def _pick(tmp_path, sinfo_lines):
+def _pick(tmp_path, sinfo_lines, probe_dir="", broken=(), exclude=""):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     fake = bindir / "sinfo"
@@ -20,8 +20,17 @@ def _pick(tmp_path, sinfo_lines):
         ["sed", "-n", "/^pick_idle_node()/,/^}/p", str(SCRIPT)], capture_output=True, text=True
     ).stdout
     assert func.strip(), "pick_idle_node not found"
-    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"}
-    r = subprocess.run(["bash", "-c", func + '\npick_idle_node hpc'], env=env, capture_output=True, text=True)
+    srun = bindir / "srun"
+    # fails, like a real probe, when the requested node is in BROKEN
+    srun.write_text(
+        '#!/bin/sh\nfor a in "$@"; do case "$a" in --nodelist=*) n=${a#--nodelist=};; esac; done\n'
+        'case " $BROKEN " in *" $n "*) exit 2;; esac\nexit 0\n'
+    )
+    srun.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}",
+           "BROKEN": " ".join(broken), "SBATCH_EXCLUDE": exclude}
+    r = subprocess.run(["bash", "-c", func + '\npick_idle_node hpc "$1"', "_", probe_dir],
+                       env=env, capture_output=True, text=True)
     return r.stdout.strip()
 
 
@@ -51,3 +60,34 @@ def test_picks_least_allocated_among_usable(tmp_path):
 
 def test_no_usable_node_prints_nothing(tmp_path):
     assert _pick(tmp_path, ["a 0/288/0/288 drain", "b 0/288/0/288 down"]) == ""
+
+
+# 2026-12-19: IT010133/136 had a broken /cl_tmp mount ("Remote I/O error").
+# They looked idle, got the finish jobs pinned to them, and both finishes died
+# in 0s unable to open their log (exit 0:53).
+THREE_NODES = ["a 0/288/0/288 idle", "b 10/278/0/288 mix", "c 20/268/0/288 mix"]
+
+
+def test_node_that_cannot_read_the_probe_dir_is_skipped(tmp_path):
+    assert _pick(tmp_path, THREE_NODES, probe_dir="/data", broken={"a"}) == "b"
+
+
+def test_no_pin_when_every_candidate_fails_the_probe(tmp_path):
+    assert _pick(tmp_path, THREE_NODES, probe_dir="/data", broken={"a", "b", "c"}) == ""
+
+
+def test_excluded_nodes_are_never_picked(tmp_path):
+    assert _pick(tmp_path, THREE_NODES, exclude="a,b") == "c"
+
+
+def test_config_exclude_nodes_becomes_sbatch_exclude():
+    src = SCRIPT.read_text()
+    assert ".hpc.exclude_nodes" in src
+    assert "export SBATCH_EXCLUDE" in src
+
+
+def test_finish_jobs_probe_the_output_dataset_before_pinning():
+    src = SCRIPT.read_text()
+    calls = [line for line in src.splitlines() if 'finish_node="$(pick_idle_node' in line]
+    assert len(calls) == 2
+    assert all('"$output_clone"' in line for line in calls)

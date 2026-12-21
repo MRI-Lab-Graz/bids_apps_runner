@@ -249,6 +249,11 @@ resolve_config() {
     # `datalad` calls in setup (a user-owned venv; the server's system datalad
     # can be too old for its git). Empty = use the server's own.
     REMOTE_BIN="$(jq -r '.datalad.remote_bin // ""' "$CONFIG")"
+    # Nodes no job of this cohort may land on (broken mounts etc.). Exported so
+    # every sbatch -- array, finish, chained batches -- honours it.
+    local exclude_nodes
+    exclude_nodes="$(jq -r '.hpc.exclude_nodes // "" | if type == "array" then join(",") else . end' "$CONFIG")"
+    if [[ -n "$exclude_nodes" ]]; then export SBATCH_EXCLUDE="$exclude_nodes"; fi
     # Support both new generic key and legacy openneuro_url_template
     INPUT_URL_TPL="$(cfg '.datalad.input_url_template // .datalad.openneuro_url_template // ""')"
 
@@ -378,15 +383,28 @@ check_output_clone_fresh() {
 # normal scheduling otherwise -- this must never block a finish job
 # submission on sinfo being flaky.
 pick_idle_node() {
-    local partition="$1"
+    local partition="$1" probe_dir="${2:-}" node v
+    local -a clean=()
     # Only nodes that can take work: a drained node looks "least loaded"
     # (nothing runs on it) and pinning to it left every finish job pending
     # with ReqNodeNotAvail forever (IT010131, 2026-10-23).
-    sinfo -p "$partition" -N --noheader --format="%N %C %t" 2>/dev/null \
-        | awk '$3 ~ /^(idle|mix|alloc)$/ {split($2,c,"/"); alloc=c[1]; total=c[4]; if (total+0>0) print alloc/total, $1}' \
+    # A node with a broken /cl_tmp mount looks just as idle (jobs die on it in
+    # seconds), so probe_dir must be readable there (IT010133/136, 2026-12-19).
+    # SLURM_* is stripped: inside a job, srun would make a step of the current
+    # allocation, which cannot reach another node.
+    for v in $(compgen -e | grep '^SLURM_'); do clean+=(-u "$v"); done
+    for node in $(sinfo -p "$partition" -N --noheader --format="%N %C %t" 2>/dev/null \
+        | awk -v skip=",${SBATCH_EXCLUDE:-}," '$3 ~ /^(idle|mix|alloc)$/ && !index(skip, ","$1",") {split($2,c,"/"); alloc=c[1]; total=c[4]; if (total+0>0) print alloc/total, $1}' \
         | sort -n \
-        | head -1 \
-        | awk '{print $2}'
+        | head -5 \
+        | awk '{print $2}'); do
+        if [[ -z "$probe_dir" ]] || env "${clean[@]}" srun --partition="$partition" --nodelist="$node" \
+            --immediate=30 --time=1 --mem=100M ls -d "$probe_dir" </dev/null >/dev/null 2>&1; then
+            echo "$node"
+            return 0
+        fi
+    done
+    return 0
 }
 
 # Submit a follow-up array+finish job pair that runs FreeSurfer's
@@ -609,7 +627,7 @@ EOF
     fi
 
     local finish_node finish_node_line=""
-    finish_node="$(pick_idle_node "$(cfg '.hpc.partition')")"
+    finish_node="$(pick_idle_node "$(cfg '.hpc.partition')" "$output_clone")"
     [[ -n "$finish_node" ]] && finish_node_line="#SBATCH --nodelist=${finish_node}"
 
     local continue_block=""
@@ -1206,7 +1224,7 @@ schedule_one_batch() {
 #SBATCH --mail-type=END,FAIL"
     fi
     local finish_node finish_node_line=""
-    finish_node="$(pick_idle_node "$(cfg '.hpc.partition')")"
+    finish_node="$(pick_idle_node "$(cfg '.hpc.partition')" "$output_clone")"
     [[ -n "$finish_node" ]] && finish_node_line="#SBATCH --nodelist=${finish_node}"
 
     local continue_block=""
