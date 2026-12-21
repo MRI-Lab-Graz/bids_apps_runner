@@ -204,6 +204,7 @@ def register_system_routes(
                     "system": deps,
                     "path": str(global_settings_path),
                     "gui_on_node": gui_on_node(),
+                    "execution_target": "slurm" if shutil.which("sbatch") else "local",
                 }
             ),
             200,
