@@ -242,6 +242,45 @@ config key) snapshot every array/finish pair with `scripts/job_record.py` into
 `# >>> continue >>>` block is cut from the record, so keep anything that starts
 new work inside those markers. Subregion jobs are reported, not recorded.
 
+## Study-agnostic by design: learn from a dataset, do not tailor to it
+
+Every function must work for any study. When one dataset breaks something,
+fix the *class* of problem: detect the condition (or make it a machine/cluster
+setting) and test it, never encode a study id, its paths, its sizes or its
+damage into general code. A per-study config holds study facts only (paths,
+app, options), not workarounds. A one-off repair script is deleted once used.
+
+Study 134 (a damaged git-annex repo: keys-DB drift, ~95k unlocked files)
+shaped much of the tooling. Healthy repos pay for that. To revisit:
+
+- **Per-file annexing in `annex-slurm-finish`** was the workaround for every
+  dataset: 0.82 s/file against 0.026 for one `git annex add` (study 144,
+  2026-12-21). Bulk mode exists but is opt-in (`datalad.bulk_add`). It should
+  be the default, with the per-file path chosen only for a repo that is
+  *detected* as damaged (or carries the `.annex-slurm-managed` marker).
+- **"Never `git status`/`add`/`diff`"** (this file, the Bash hook, finish
+  templates, `lib_clone_check.sh`): right for a drifted or heavily unlocked
+  repo, applied to all. Define one repo-health check and branch on it. The
+  login-node rule itself stays.
+- **One-off 134 scripts** with hardcoded paths: `recover_subregions_134.sh`,
+  `push_subregion_recovery.sh`, `commit_staged_subregions.sh`,
+  `audit_subregion_commits.sh`, `relock_unlocked_annex.sh`. Delete once 134
+  is confirmed repaired, or generalise.
+- **Walltime defaults** (`app_profiles.py`, 60 h for FreeSurfer) come from
+  134's 2-session subjects. Scale with the number of sessions.
+- **Is 134 itself still damaged?** A fresh clone of its derivatives would
+  remove the reason for most of the above.
+
+Same pattern, seen on study 144 and still to generalise:
+
+- `datalad.remote_bin` and `hpc.exclude_nodes` sit in per-study configs; they
+  are machine/cluster settings.
+- Apps that validate the BIDS tree trip over our own `derivatives/` inside it
+  (FreeSurfer's `fsaverage` link). 144 passes `--skip_bids_validator` by hand;
+  the adapter should handle it for every study.
+- Setup steps must fail closed: a failed create once let later steps write
+  into the shared study repo.
+
 ## Chip away at the monoliths
 
 `templates/index.html` (~7100 lines, most of it one inline `<script>` block)
