@@ -1049,23 +1049,26 @@
                      Step 5 · EXECUTION  (choose how to run everything specified above)
                 ═══════════════════════════════════════════════════════════ -->
                 <div class="section-header" data-step="5">Step 5 · Execution</div>
-                <p class="text-muted small mb-3">
-                    Everything above (container, data locations, app flags, options) is the same regardless of
-                    how you run it. Pick an executor below — only its own action buttons and console differ.
-                </p>
-                <div class="d-flex gap-0 mb-4 run-mode-toggle-bar" role="group" aria-label="Run mode">
-                    <button type="button" id="modeLocalBtn"
-                            class="btn btn-primary px-4 py-2"
-                            onclick="switchRunMode('local')"
-                            title="Run BIDS app locally on this machine">
-                        <i class="fas fa-laptop me-2"></i>Local
-                    </button>
-                    <button type="button" id="modeHPCBtn"
-                            class="btn btn-outline-primary px-4 py-2"
-                            onclick="switchRunMode('hpc')"
-                            title="Submit jobs to a SLURM/HPC cluster">
-                        <i class="fas fa-server me-2"></i>HPC / SLURM
-                    </button>
+                <!-- Hidden by static/js/execution_target.js when the host supports only one mode -->
+                <div id="runModeChooser">
+                    <p class="text-muted small mb-3">
+                        Everything above (container, data locations, app flags, options) is the same regardless of
+                        how you run it. Pick an executor below — only its own action buttons and console differ.
+                    </p>
+                    <div class="d-flex gap-0 mb-4 run-mode-toggle-bar" role="group" aria-label="Run mode">
+                        <button type="button" id="modeLocalBtn"
+                                class="btn btn-primary px-4 py-2"
+                                onclick="switchRunMode('local')"
+                                title="Run BIDS app locally on this machine">
+                            <i class="fas fa-laptop me-2"></i>Local
+                        </button>
+                        <button type="button" id="modeHPCBtn"
+                                class="btn btn-outline-primary px-4 py-2"
+                                onclick="switchRunMode('hpc')"
+                                title="Submit jobs to a SLURM/HPC cluster">
+                            <i class="fas fa-server me-2"></i>HPC / SLURM
+                        </button>
+                    </div>
                 </div>
 
                 <div id="localRunPanel">
@@ -1851,6 +1854,7 @@
          detail. Fully self-contained (string in, string out). -->
     <script src="{{ url_for('static', filename='js/missing_items.js') }}"></script>
     <script src="{{ url_for('static', filename='js/gui_node_mode.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/execution_target.js') }}"></script>
     <script>
         let currentTargetId = '';
         let browserCurrentPath = '/data/local/software';
@@ -2331,6 +2335,7 @@
                 populateMachineSettingsForm(data);
                 applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
                 applyGuiNodeMode(data.gui_on_node);
+                applyExecutionTarget(data.execution_target);
                 return true;
             } catch (e) {
                 updateMachineSettingsStatus(`Failed to load machine settings: ${e.message}`, true);
