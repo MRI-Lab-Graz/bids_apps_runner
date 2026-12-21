@@ -311,15 +311,14 @@ describe('toggleCohortPanel', () => {
                 <div id="cohortJobsDetail"></div><button id="cohortCloseJobsBtn"></button></div>`);
     });
 
-    it('checks storage sync when opened, and never asks about datalad-slurm jobs', async () => {
+    it('dispatches no repository checks when opened (the button does that)', async () => {
         window.fetch = vi.fn().mockResolvedValue({ json: () => Promise.resolve({}) });
 
         toggleCohortPanel();
         await Promise.resolve();
 
-        const urls = window.fetch.mock.calls.map((c) => String(c[0]));
-        expect(urls.some((u) => u.startsWith('/cohort/check_storage_sync'))).toBe(true);
-        expect(urls.some((u) => u.includes('open_jobs'))).toBe(false);
+        expect(document.getElementById('cohortPanelBody').style.display).toBe('block');
+        expect(window.fetch).not.toHaveBeenCalled();
     });
 
     it('no longer defines the open-jobs functions', () => {

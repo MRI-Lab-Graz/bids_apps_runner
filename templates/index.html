@@ -1046,9 +1046,8 @@
                 </form>
 
                 <!-- ═══════════════════════════════════════════════════════════
-                     Step 5 · EXECUTION  (choose how to run everything specified above)
+                     EXECUTION  (choose how to run everything specified above)
                 ═══════════════════════════════════════════════════════════ -->
-                <div class="section-header" data-step="5">Step 5 · Execution</div>
                 <!-- Hidden by static/js/execution_target.js when the host supports only one mode -->
                 <div id="runModeChooser">
                     <p class="text-muted small mb-3">
@@ -1072,6 +1071,7 @@
                 </div>
 
                 <div id="localRunPanel">
+                <div class="section-header" data-step="5">Step 5 · Execution</div>
                 <div id="runnerActiveRunsNotice" class="alert py-2 px-3 small mb-3" style="display:none;"></div>
                 <div id="runnerOptionsLoadStatus" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;"></div>
                 <div id="runnerPreflightPanel" class="alert alert-secondary py-2 px-3 small mb-3">
@@ -1308,125 +1308,7 @@
                         </button>
                     </div>
 
-                    <!-- BIDS App Cohort Panel -->
-                    <div class="card border-primary mb-3">
-                        <div class="card-header bg-primary bg-opacity-10 border-primary d-flex justify-content-between align-items-center" style="cursor:pointer;" onclick="toggleCohortPanel()">
-                            <span><i class="fas fa-layer-group me-2"></i><strong>BIDS App Cohort</strong></span>
-                            <i class="fas fa-chevron-down" id="cohortPanelIcon" style="transition:transform 0.3s;"></i>
-                        </div>
-                        <div id="cohortPanelBody" class="card-body" style="display:none;">
-                            <p class="text-muted small mb-3">
-                                Runs this project's BIDS app as a SLURM array job (one task per subject) using
-                                <code>annex-slurm</code>
-                                for git-safe parallel execution. Container, flags,
-                                folders, and SLURM resources are the <strong>same settings</strong> as Local/single-job
-                                execution above — nothing is configured twice. Edit them there, then Setup → Submit here.
-                            </p>
-
-                            <div class="row mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label fw-semibold">Dataset (from this project)</label>
-                                    <input type="text" class="form-control font-monospace" id="cohortDatasetIdDisplay" readonly>
-                                    <small class="text-muted">Derived from this project's BIDS Dataset Folder above.</small>
-                                </div>
-                                <div class="col-md-3">
-                                    <label class="form-label fw-semibold">Max concurrent jobs</label>
-                                    <input type="number" class="form-control hpc-setting" id="cohort_max_concurrent"
-                                           value="50" min="1" max="500">
-                                    <small class="text-muted">Array %N throttle. Saved with HPC settings.</small>
-                                </div>
-                                <div class="col-md-3">
-                                    <label class="form-label fw-semibold" title="Subjects get split into sequential batches, each with its own array+finish job pair, so a slow/failed finish only costs one batch instead of the whole study. 0 disables batching (one array for the whole cohort, like before).">Batch size</label>
-                                    <input type="number" class="form-control hpc-setting" id="cohort_batch_size"
-                                           value="10" min="0" max="5000">
-                                    <small class="text-muted">Subjects per batch. 0 = no batching.</small>
-                                </div>
-                            </div>
-
-                            <div class="d-flex align-items-center gap-3 mb-3">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="cohortDryRun">
-                                    <label class="form-check-label" for="cohortDryRun">Dry run</label>
-                                </div>
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" id="cohortResume">
-                                    <label class="form-check-label" for="cohortResume">Resume (skip existing)</label>
-                                </div>
-                            </div>
-
-                            <div id="pilotGatePanel" class="mb-3"></div>
-
-                            <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="previewCohortConfig()">
-                                <i class="fas fa-eye me-1"></i>Preview derived config
-                            </button>
-                            <pre id="cohortConfigPreview" class="utility-log" style="display:none; max-height:300px; overflow-y:auto;"></pre>
-
-                            <div id="cohortStoragePanel" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <strong>HPC Local Storage</strong>
-                                    <span id="cohortStorageBadge" class="badge bg-secondary">Checking...</span>
-                                </div>
-                                <div id="cohortStorageDetail" class="mt-2"></div>
-                                <div id="cohortStorageForceUnverifiedWrap" style="display:none;">
-                                    <div class="text-danger fw-bold mt-2">
-                                        Only the local HPC copy is removed -- data already synced to
-                                        the datalad server is NOT affected and stays there.
-                                    </div>
-                                    <div class="form-check mt-1">
-                                        <input class="form-check-input" type="checkbox" id="cohortStorageForceUnverified">
-                                        <label class="form-check-label" id="cohortStorageForceUnverifiedLabel" for="cohortStorageForceUnverified">
-                                            I've manually verified this pipeline's output is complete
-                                        </label>
-                                    </div>
-                                </div>
-                                <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="cohortCleanupStorageBtn"
-                                        onclick="cleanupCohortLocalStorage()" style="display:none;">
-                                    <i class="fas fa-trash-alt me-1"></i>Clean up HPC data
-                                </button>
-                            </div>
-
-                            <!-- Server-verified readiness (GET /cohort/readiness) --
-                                 this is the gap the redesign specifically called
-                                 out: today, Setup/Submit prerequisites (Output
-                                 Folder, HPC partition/time/mem/cpus, container
-                                 existence, GPU-partition feasibility) only ever
-                                 surfaced as a plain error string after clicking
-                                 Setup/Submit, with no proactive checklist. New/
-                                 additive: rendered by static/js/readiness_panel.js. -->
-                            <div id="cohortReadinessPanel" class="alert alert-secondary py-2 px-3 small mb-3"></div>
-
-                            <div class="d-flex flex-wrap gap-2 mb-3">
-                                <button class="btn btn-outline-secondary" id="cohortSetupBtn"
-                                        onclick="runCohort('setup')" title="Pre-clone all datasets and create output repos">
-                                    <i class="fas fa-download me-1"></i>1. Setup
-                                </button>
-                                <button class="btn btn-primary" id="cohortSubmitBtn"
-                                        onclick="runCohort('submit')" title="Generate array scripts and submit SLURM jobs">
-                                    <i class="fas fa-rocket me-1"></i>2. Submit
-                                </button>
-                                <button class="btn btn-outline-info" id="cohortStatusBtn"
-                                        onclick="runCohort('status')" title="Check SLURM status of submitted jobs">
-                                    <i class="fas fa-tasks me-1"></i>3. Status
-                                </button>
-                                <button class="btn btn-outline-warning" id="cohortSubmitSubregionsBtn"
-                                        onclick="runCohort('submit-subregions')"
-                                        title="Run subregion segmentation (see the checkbox in Execution Parameters above) directly against this dataset's ALREADY-FINISHED output -- no fresh recon-all array, unlike Submit. Use this to add subregion segmentation to a cohort that already completed.">
-                                    <i class="fas fa-brain me-1"></i>Submit Subregions Only
-                                </button>
-                                <small class="text-muted align-self-center" id="cohortSubmitSubregionsStatus" style="display:none;"></small>
-                                <button class="btn btn-outline-danger ms-auto" id="cohortCancelBtn"
-                                        onclick="cancelCohort()" style="display:none;">
-                                    <i class="fas fa-stop me-1"></i>Cancel
-                                </button>
-                            </div>
-
-                            <div id="cohortStatusBadge" class="mb-2" style="display:none;">
-                                <span class="badge" id="cohortBadge">idle</span>
-                                <small id="cohortStatusMsg" class="text-muted ms-2"></small>
-                            </div>
-                        </div>
-                    </div>
-
+                    <div class="section-header" data-step="4">Step 4 · Resources (SLURM)</div>
                     <!-- HPC Settings Editor -->
                     <div id="hpcConfigEditor" style="display:none;">
                         <div class="card border-primary mb-3">
@@ -1553,6 +1435,140 @@
                                         </div>
                                     </div>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="section-header" data-step="5">Step 5 · Cohort run</div>
+                    <div id="step5Recap" class="small text-muted mb-2"></div>
+
+                    <!-- BIDS App Cohort Panel -->
+                    <div class="card border-primary mb-3">
+                        <div class="card-header bg-primary bg-opacity-10 border-primary d-flex justify-content-between align-items-center" style="cursor:pointer;" onclick="toggleCohortPanel()">
+                            <span><i class="fas fa-layer-group me-2"></i><strong>BIDS App Cohort</strong></span>
+                            <i class="fas fa-chevron-down" id="cohortPanelIcon" style="transition:transform 0.3s; transform:rotate(180deg);"></i>
+                        </div>
+                        <div id="cohortPanelBody" class="card-body">
+                            <p class="text-muted small mb-3">
+                                Runs this project's BIDS app as a SLURM array job (one task per subject) using
+                                <code>annex-slurm</code>
+                                for git-safe parallel execution. Container, flags and folders come from the settings above, SLURM resources
+                                from Step 4 — nothing is configured twice.
+                            </p>
+
+                            <h6 class="fw-bold border-bottom pb-1 mt-3">Setup <span class="badge" data-substep="setup"></span></h6>
+                            <div class="row mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold">Dataset (from this project)</label>
+                                    <input type="text" class="form-control font-monospace" id="cohortDatasetIdDisplay" readonly>
+                                    <small class="text-muted">Derived from this project's BIDS Dataset Folder above.</small>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold">Max concurrent jobs</label>
+                                    <input type="number" class="form-control hpc-setting" id="cohort_max_concurrent"
+                                           value="50" min="1" max="500">
+                                    <small class="text-muted">Array %N throttle. Saved with HPC settings.</small>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label fw-semibold" title="Subjects get split into sequential batches, each with its own array+finish job pair, so a slow/failed finish only costs one batch instead of the whole study. 0 disables batching (one array for the whole cohort, like before).">Batch size</label>
+                                    <input type="number" class="form-control hpc-setting" id="cohort_batch_size"
+                                           value="10" min="0" max="5000">
+                                    <small class="text-muted">Subjects per batch. 0 = no batching.</small>
+                                </div>
+                            </div>
+
+                            <div class="d-flex align-items-center gap-3 mb-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="cohortDryRun">
+                                    <label class="form-check-label" for="cohortDryRun">Dry run</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="cohortResume">
+                                    <label class="form-check-label" for="cohortResume">Resume (skip existing)</label>
+                                </div>
+                            </div>
+
+                            <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="previewCohortConfig()">
+                                <i class="fas fa-eye me-1"></i>Preview derived config
+                            </button>
+                            <pre id="cohortConfigPreview" class="utility-log" style="display:none; max-height:300px; overflow-y:auto;"></pre>
+
+                            <!-- Server-verified readiness (GET /cohort/readiness) --
+                                 this is the gap the redesign specifically called
+                                 out: today, Setup/Submit prerequisites (Output
+                                 Folder, HPC partition/time/mem/cpus, container
+                                 existence, GPU-partition feasibility) only ever
+                                 surfaced as a plain error string after clicking
+                                 Setup/Submit, with no proactive checklist. New/
+                                 additive: rendered by static/js/readiness_panel.js. -->
+                            <div id="cohortReadinessPanel" class="alert alert-secondary py-2 px-3 small mb-3"></div>
+
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                <button class="btn btn-outline-secondary" id="cohortSetupBtn"
+                                        onclick="runCohort('setup')" title="Pre-clone all datasets and create output repos">
+                                    <i class="fas fa-download me-1"></i>Setup
+                                </button>
+                            </div>
+
+                            <h6 class="fw-bold border-bottom pb-1 mt-3">Pilot <span class="badge" data-substep="pilot"></span></h6>
+                            <div id="pilotGatePanel" class="mb-3"></div>
+
+
+                            <h6 class="fw-bold border-bottom pb-1 mt-3">Submit <span class="badge" data-substep="submit"></span></h6>
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                <button class="btn btn-primary" id="cohortSubmitBtn"
+                                        onclick="runCohort('submit')" title="Generate array scripts and submit SLURM jobs">
+                                    <i class="fas fa-rocket me-1"></i>Submit
+                                </button>
+                                <button class="btn btn-outline-warning" id="cohortSubmitSubregionsBtn"
+                                        onclick="runCohort('submit-subregions')"
+                                        title="Run subregion segmentation (see the checkbox in Execution Parameters above) directly against this dataset's ALREADY-FINISHED output -- no fresh recon-all array, unlike Submit. Use this to add subregion segmentation to a cohort that already completed.">
+                                    <i class="fas fa-brain me-1"></i>Submit Subregions Only
+                                </button>
+                                <small class="text-muted align-self-center" id="cohortSubmitSubregionsStatus" style="display:none;"></small>
+                            </div>
+
+                            <h6 class="fw-bold border-bottom pb-1 mt-3">Status <span class="badge" data-substep="status"></span></h6>
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                <button class="btn btn-outline-info" id="cohortStatusBtn"
+                                        onclick="runCohort('status')" title="Check SLURM status of submitted jobs">
+                                    <i class="fas fa-tasks me-1"></i>Status
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary" onclick="checkCohortStorageSync()">
+                                    <i class="fas fa-hdd me-1"></i>Check local storage
+                                </button>
+                                <button class="btn btn-outline-danger ms-auto" id="cohortCancelBtn"
+                                        onclick="cancelCohort()" style="display:none;">
+                                    <i class="fas fa-stop me-1"></i>Cancel
+                                </button>
+                            </div>
+                            <div id="cohortStatusBadge" class="mb-2" style="display:none;">
+                                <span class="badge" id="cohortBadge">idle</span>
+                                <small id="cohortStatusMsg" class="text-muted ms-2"></small>
+                            </div>
+
+                            <div id="cohortStoragePanel" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <strong>HPC Local Storage</strong>
+                                    <span id="cohortStorageBadge" class="badge bg-secondary">Checking...</span>
+                                </div>
+                                <div id="cohortStorageDetail" class="mt-2"></div>
+                                <div id="cohortStorageForceUnverifiedWrap" style="display:none;">
+                                    <div class="text-danger fw-bold mt-2">
+                                        Only the local HPC copy is removed -- data already synced to
+                                        the datalad server is NOT affected and stays there.
+                                    </div>
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="checkbox" id="cohortStorageForceUnverified">
+                                        <label class="form-check-label" id="cohortStorageForceUnverifiedLabel" for="cohortStorageForceUnverified">
+                                            I've manually verified this pipeline's output is complete
+                                        </label>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-danger mt-2" id="cohortCleanupStorageBtn"
+                                        onclick="cleanupCohortLocalStorage()" style="display:none;">
+                                    <i class="fas fa-trash-alt me-1"></i>Clean up HPC data
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -4745,6 +4761,8 @@
             buildSectionAccordion(document.getElementById('sharedRunSection'));
             buildSectionAccordion(document.getElementById('runnerCardBody'));
             buildSectionAccordion(document.getElementById('localRunPanel'));
+            // Run buttons live in the first section: keep it open.
+            document.querySelector('#localRunPanel .main-accordion-header')?.click();
             buildSectionAccordion(document.getElementById('hpcConfigEditorBody'));
             initializeRunnerPreflightTracking();
             initializeCheckPreflightTracking();

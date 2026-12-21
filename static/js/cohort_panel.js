@@ -22,9 +22,6 @@ function toggleCohortPanel() {
     const open = body.style.display !== 'none';
     body.style.display = open ? 'none' : 'block';
     icon.style.transform = open ? '' : 'rotate(180deg)';
-    if (!open) {
-        checkCohortStorageSync();
-    }
 }
 
 let _cohortStorageSyncCheck = { checking: false, error: null, canReclaim: false };
