@@ -279,6 +279,25 @@ Same pattern, seen on study 144 and still to generalise:
 - Setup steps must fail closed: a failed create once let later steps write
   into the shared study repo.
 
+## Housekeeping: get in, get out, nobody gets hurt
+
+The HPC is for analysis, not storage. `/cl_tmp` is shared and was 94% full on
+2026-12-22 (415 of 444 TB). Once a result is on the datalad server and
+verified there, delete our copy here; the server is the home of the data.
+
+- **Per-task scratch** (`WORK_DIR`) is removed at the end of every task,
+  including on failure (the error trap does it too). Keep it that way.
+- **Order matters:** delete only after the content-verified push (the finish
+  job's `OK: ... content-verified on origin` line), never before.
+- **Temp files go first**: work dirs, `.slurm_logs` once committed, quarantine
+  or `.mriqc-bak`-style leftovers, one-off rerun scripts. Raw input clones
+  and derivative clones follow once the study is done and pushed.
+- **Never leave a copy "just in case"** on scratch. If the push is verified,
+  the copy is a liability, not a backup.
+- Not yet automated: removal of the output clone and the raw-input clone
+  after a verified finish, and a free-space check before submitting a big
+  array (refuse loudly when scratch is nearly full). Do these when touched.
+
 ## Chip away at the monoliths
 
 `templates/index.html` (~7100 lines, most of it one inline `<script>` block)
