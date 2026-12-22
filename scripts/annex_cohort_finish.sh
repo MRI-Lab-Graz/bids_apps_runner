@@ -33,6 +33,7 @@
 #       --dry-run       List what would be committed, change nothing
 #
 # Environment: ANNEX_SLURM_FINISH overrides the finish tool (tests).
+#              ANNEX_STORAGE_* tune the slow-storage guard (lib_storage_guard.sh).
 #
 # Login-node policy: hashing + rsync + push of real content. Refuses on a
 # bare SLURM login node like execute_local() does; --dry-run is exempt.
@@ -42,6 +43,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
 # shellcheck source=lib_annex_paths.sh
 source "${SCRIPT_DIR}/lib_annex_paths.sh"
+# shellcheck source=lib_storage_guard.sh
+source "${SCRIPT_DIR}/lib_storage_guard.sh"
 
 DATASET_DIR="" SUBJECT_LIST="" MESSAGE="" CHUNK=2000 ROOT_FILES=false DRY_RUN=false FLAG_MISSING=false
 EXTRAS=()
@@ -141,6 +144,7 @@ commit_group() {
     log "${label}: committing ${#files[@]} file(s) in chunks of ${CHUNK}"
     local i
     for (( i = 0; i < ${#files[@]}; i += CHUNK )); do
+        storage_guard "$DATASET_DIR" || return 1
         "$FINISH_TOOL" -m "${MESSAGE}: ${label}" "${files[@]:i:CHUNK}" || {
             warn "${label}: annex-slurm-finish failed (chunk starting at file $((i + 1)))"
             return 1
