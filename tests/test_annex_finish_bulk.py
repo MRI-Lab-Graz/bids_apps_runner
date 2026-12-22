@@ -80,6 +80,24 @@ def test_bulk_failed_copy_publishes_nothing_and_a_rerun_completes(tmp_path):
     assert (origin / "a.txt").read_text() == "data\n"
 
 
+@pytest.mark.parametrize("jobs,expected", [(None, "-J4"), ("1", "-J1")])
+def test_parallel_annex_jobs_are_adjustable(tmp_path, jobs, expected):
+    _, clone, _ = _repos(tmp_path)
+    _output(clone)
+    stub, log = tmp_path / "gitlog", tmp_path / "git.log"
+    stub.mkdir()
+    (stub / "git").write_text(f'#!/bin/sh\necho "$@" >> {log}\nexec {shutil.which("git")} "$@"\n')
+    (stub / "git").chmod(0o755)
+    env = {**BULK, "PATH": f"{stub}:{BULK['PATH']}"}
+    if jobs:
+        env["ANNEX_SLURM_JOBS"] = jobs
+
+    assert _finish(clone, env).returncode == 0
+
+    add = [l for l in log.read_text().splitlines() if " annex add " in f" {l} "]
+    assert add and all(expected in l.split() for l in add)
+
+
 @pytest.mark.parametrize("how", ["env", "marker"])
 def test_a_damaged_repo_keeps_the_per_file_path(tmp_path, how):
     _, clone, _ = _repos(tmp_path)

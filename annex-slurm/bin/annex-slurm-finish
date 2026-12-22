@@ -88,7 +88,7 @@ if [[ -n "$bulk" ]]; then
     if (( ${#annexed[@]} )); then
         # --force-large/dotfiles: everything listed is annexed, as below,
         # whatever .gitattributes would put into plain git.
-        git -c annex.dotfiles=true -c annex.addunlocked=false annex add -J4 \
+        git -c annex.dotfiles=true -c annex.addunlocked=false annex add "-J${ANNEX_SLURM_JOBS:-4}" \
             --force-large --no-check-gitignore -- "${annexed[@]}" >/dev/null
         links=$(readlink -- "${annexed[@]}") \
             || { echo "annex-slurm-finish: git annex add left a regular file" >&2; exit 1; }
