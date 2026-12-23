@@ -73,8 +73,8 @@ def ssh_log(tmp_path):
 def run_setup(tmp_path, server, url, base_env):
     shutil.copytree(SCRIPTS, tmp_path / "scripts")
 
-    def run(datasets, *args, env=None, input_tpl=None, output_tpl=None):
-        for ds in datasets:
+    def run(datasets, *args, env=None, input_tpl=None, output_tpl=None, make_study=True):
+        for ds in datasets if make_study else []:
             study = server / ds
             if not (study / ".git").exists():
                 for cmd in (
@@ -113,6 +113,23 @@ def break_server(server, base_env):
         base_env["FAIL_CREATE"] = "1"
 
     return brk
+
+
+@pytest.fixture
+def git_stub(tmp_path):
+    """Puts a git in front of the real one ($GIT) that runs `body` first."""
+    stub = tmp_path / "bin" / "git"
+    real = shutil.which("git")
+
+    def install(body):
+        stub.write_text(f'#!/usr/bin/env bash\nGIT={real}\n{body}\nexec "$GIT" "$@"\n')
+        stub.chmod(0o755)
+        return stub
+
+    return install
+
+
+FAIL_COMMIT = '[[ "$1" != commit-tree ]] || exit 1'
 
 
 def git_out(repo, *args):
@@ -160,13 +177,9 @@ def test_dry_run_on_a_new_dataset_writes_no_marker(run_setup, marker, ssh_log):
     assert not marker("a").exists() and ssh_log() == []
 
 
-def test_failed_registration_fails_the_dataset(run_setup, marker, server):
+def test_failed_registration_fails_the_dataset(run_setup, marker, git_stub):
     run_setup(["a"])
-    study = server / "b"
-    run_setup(["b"], "--dry-run")  # creates the study repo only
-    hook = study / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\nexit 1\n")
-    hook.chmod(0o755)
+    git_stub(FAIL_COMMIT)
     result = run_setup(["b", "a"])
     assert result.returncode == 1, result.stdout + result.stderr
     assert not marker("b").exists() and marker("a").exists()
@@ -216,15 +229,15 @@ def test_bad_study_repo_stops_the_dataset_before_any_server_write(
     assert git_out(study, "diff-index", "--cached", "--name-only", "HEAD") == "new"
 
 
-def failing_commit(study, body=""):
-    hook = study / ".git" / "hooks" / "pre-commit"
-    hook.write_text(f"#!/bin/sh\n{body}\nexit 1\n")
-    hook.chmod(0o755)
-    return hook
-
-
 def staged(study):
     return git_out(study, "diff-index", "--cached", "--name-only", "HEAD")
+
+
+def commit_file(study, env, name, text):
+    (study / name).parent.mkdir(parents=True, exist_ok=True)
+    (study / name).write_text(text)
+    for args in (["add", name], ["commit", "-q", "-m", name]):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=env)
 
 
 def register_other_app(study, env):
@@ -243,75 +256,201 @@ def register_other_app(study, env):
     git("checkout", "-q", "master")
 
 
+def snapshot(study):
+    """What colleagues see: HEAD, default branch, index, and every file outside
+    .git and the app's own dataset."""
+    files = {
+        str(f.relative_to(study)): f.read_bytes()
+        for f in study.rglob("*")
+        if f.is_file() and not str(f.relative_to(study)).startswith((".git/", "derivatives/app"))
+    }
+    index = study / ".git" / "index"
+    return (
+        (study / ".git" / "HEAD").read_text(),
+        git_out(study, "rev-parse", "master"),
+        index.read_bytes() if index.exists() else None,
+        (study / ".git" / "config").read_text(),
+        files,
+    )
+
+
+@pytest.fixture
+def study(run_setup, server, base_env):
+    """A study repo with a tracked file under derivatives/ and no such branch."""
+    run_setup(["a"], "--dry-run")
+    commit_file(server / "a", base_env, "derivatives/notes.txt", "committed\n")
+    return server / "a"
+
+
+def registered_paths(study):
+    text = git_out(study, "config", "--blob", "derivatives:.gitmodules",
+                   "--get-regexp", r"\.path$")
+    return [line.split(" ", 1)[1] for line in text.splitlines()]
+
+
+def test_unstaged_edit_under_derivatives_survives(run_setup, study):
+    (study / "derivatives" / "notes.txt").write_text("my edit\n")
+    before = snapshot(study)
+    result = run_setup(["a"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert snapshot(study) == before
+    assert registered_paths(study) == ["derivatives/app"]
+    assert git_out(study, "show", "derivatives:derivatives/notes.txt") == "committed"
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_uncommitted_gitmodules_is_left_alone_and_not_committed(
+    run_setup, study, base_env, tracked
+):
+    if tracked:
+        commit_file(study, base_env, ".gitmodules", "# committed\n")
+    (study / ".gitmodules").write_text("# my edit\n")
+    before = snapshot(study)
+    result = run_setup(["a"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert snapshot(study) == before
+    committed = git_out(study, "show", "derivatives:.gitmodules")
+    assert "my edit" not in committed and ("# committed" in committed) == tracked
+
+
+def test_registration_commit_adds_only_the_subdataset(run_setup, study):
+    before = snapshot(study)
+    assert run_setup(["a"]).returncode == 0
+    assert snapshot(study) == before
+    assert git_out(study, "rev-parse", "derivatives^") == git_out(study, "rev-parse", "master")
+    assert git_out(study, "diff-tree", "-r", "--name-only", "master", "derivatives", "--").split() == [
+        ".gitmodules", "derivatives/app"]
+    assert git_out(study, "ls-tree", "derivatives", "derivatives/app").split()[:3] == [
+        "160000", "commit", git_out(study / "derivatives" / "app", "rev-parse", "HEAD")]
+    assert git_out(study, "log", "-1", "--format=%s", "derivatives", "--") == (
+        "Register app derivatives subdataset")
+    git_out(study, "fsck", "--strict")
+
+
+def test_second_app_registers_next_to_the_first(run_setup, server, study, base_env, tmp_path):
+    assert run_setup(["a"]).returncode == 0
+    result = run_setup(
+        ["a"], output_tpl=f"ssh://fakehost{server}/{{dataset_id}}/derivatives/app2")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert registered_paths(study) == ["derivatives/app", "derivatives/app2"]
+
+    clone = tmp_path / "clone"
+    for args in (["clone", "-q", "-b", "derivatives", str(study), str(clone)],
+                 ["-C", str(clone), "-c", "protocol.file.allow=always",
+                  "submodule", "--quiet", "update", "--init"]):
+        subprocess.run(["git", *args], check=True, env=base_env)
+    for app in ("app", "app2"):
+        path = f"derivatives/{app}"
+        assert git_out(clone, "config", f"submodule.{path}.url") == str(study / path)
+        assert git_out(clone / path, "rev-parse", "HEAD") == git_out(
+            study / path, "rev-parse", "HEAD")
+
+
+def test_rerun_on_a_registered_study_moves_nothing(run_setup, marker, study):
+    assert run_setup(["a"]).returncode == 0
+    (study / "derivatives" / "notes.txt").write_text("my edit\n")
+    (study / ".gitmodules").write_text("# my edit\n")
+    before, refs = snapshot(study), git_out(study, "show-ref")
+    objects = git_out(study, "count-objects")
+    result = run_setup(["a"])
+    assert git_out(study, "count-objects") == objects
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert marker("a").exists()
+    assert snapshot(study) == before and git_out(study, "show-ref") == refs
+
+
+def test_unreadable_gitmodules_entry_never_drops_other_registrations(
+    run_setup, study, base_env, git_stub
+):
+    register_other_app(study, base_env)
+    before = git_out(study, "rev-parse", "derivatives")
+    git_stub('[[ "$1 $4" != "ls-tree .gitmodules" ]] || exit 1')
+    assert run_setup(["a"]).returncode == 1
+    assert git_out(study, "rev-parse", "derivatives") == before
+
+
+def test_registered_on_the_default_branch_creates_no_derivatives_branch(
+    run_setup, study, base_env
+):
+    assert run_setup(["a"]).returncode == 0
+    for args in (["merge", "-q", "--ff-only", "derivatives"], ["branch", "-q", "-d", "derivatives"]):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
+    result = run_setup(["a"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git_out(study, "for-each-ref", "--format=%(refname)") == "refs/heads/master"
+
+
+@pytest.mark.parametrize("branch_exists", [False, True])
+def test_lost_swap_keeps_the_other_registration(
+    run_setup, study, base_env, git_stub, tmp_path, branch_exists
+):
+    # A colleague's app1 registration lands between our read and our swap.
+    register_other_app(study, base_env)
+    theirs = git_out(study, "rev-parse", "derivatives")
+    ref = "refs/heads/derivatives"
+    subprocess.run(
+        ["git", "-C", str(study), "update-ref", *([ref, "master"] if branch_exists else ["-d", ref])],
+        check=True, env=base_env)
+    once = tmp_path / "once"
+    git_stub(f'if [[ "$1" == update-ref && ! -e "{once}" ]]; then\n'
+             f'    touch "{once}"; "$GIT" update-ref {ref} {theirs}\nfi')
+    result = run_setup(["a"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert once.exists()
+    assert registered_paths(study) == ["derivatives/app1", "derivatives/app"]
+    assert git_out(study, "rev-parse", "derivatives^") == theirs
+
+
+def test_swap_that_never_succeeds_fails_the_dataset(run_setup, marker, study, git_stub):
+    before = snapshot(study)
+    git_stub('[[ "$1" != update-ref ]] || exit 1')
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert snapshot(study) == before and not marker("a").exists()
+    assert git_out(study, "for-each-ref", "--format=%(refname)") == "refs/heads/master"
+
+
+def test_derivatives_checked_out_after_the_precheck_is_refused(
+    run_setup, marker, study, git_stub
+):
+    # The colleague switches branch while Setup creates the output dataset.
+    git_stub('if [[ "$*" == *receive.denyCurrentBranch* ]]; then\n'
+             f'    "$GIT" -C "{study}" checkout -q -b derivatives\nfi')
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "checked out" in result.stderr and not marker("a").exists()
+    assert git_out(study, "rev-parse", "derivatives") == git_out(study, "rev-parse", "master")
+
+
 @pytest.mark.parametrize("other_app", [False, True])
 def test_rerun_after_failed_commit_completes_the_registration(
-    run_setup, marker, server, base_env, other_app
+    run_setup, marker, server, base_env, git_stub, other_app
 ):
     run_setup(["a"], "--dry-run")  # creates the study repo only
     study = server / "a"
     if other_app:
         register_other_app(study, base_env)
-    hook = failing_commit(study)
+    before = snapshot(study)
+    stub = git_stub(FAIL_COMMIT)
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert snapshot(study) == before
+    assert (study / "derivatives" / "app" / ".git").is_dir()
 
-    for _ in range(2):
-        result = run_setup(["a"])
-        assert result.returncode == 1, result.stdout + result.stderr
-        assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
-        assert staged(study) == ""
-        assert not (study / ".gitmodules").exists()
-        assert (study / "derivatives" / "app" / ".git").is_dir()
-
-    hook.unlink()
+    stub.unlink()
     result = run_setup(["a"])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert marker("a").exists()
-    registered = git_out(study, "show", "derivatives:.gitmodules")
-    assert "derivatives/app" in registered
-    assert ("derivatives/app1" in registered) == other_app
-    assert git_out(study, "show", "--name-only", "--format=", "derivatives", "--").split() == [
-        ".gitmodules", "derivatives/app"]
-    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+    assert marker("a").exists() and snapshot(study) == before
+    assert registered_paths(study) == ["derivatives/app1"] * other_app + ["derivatives/app"]
 
 
-def test_failed_run_keeps_an_unstaged_gitmodules_edit(run_setup, server, base_env):
+def test_tracked_files_under_the_app_path_are_not_replaced(run_setup, server, base_env):
     run_setup(["a"], "--dry-run")
     study = server / "a"
-    (study / ".gitmodules").write_text("# committed\n")
-    for args in (["add", ".gitmodules"], ["commit", "-q", "-m", "gm"]):
-        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
-    (study / ".gitmodules").write_text("# committed\n# my edit\n")
-    failing_commit(study)
-
-    result = run_setup(["a"])
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert (study / ".gitmodules").read_text() == "# committed\n# my edit\n"
-    assert staged(study) == ""
-    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
-
-
-def test_failed_switch_back_names_the_branch_left_behind(run_setup, server):
-    run_setup(["a"], "--dry-run")
-    failing_commit(server / "a", 'touch "$(git rev-parse --git-dir)/HEAD.lock"')
-    result = run_setup(["a"])
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "left on branch derivatives" in result.stderr
-
-
-def test_failed_run_leaves_tracked_files_under_the_app_path_alone(
-    run_setup, server, base_env
-):
-    run_setup(["a"], "--dry-run")
-    study = server / "a"
-
-    def git(*args):
-        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
-
-    git("checkout", "-q", "-b", "derivatives")
-    (study / "derivatives" / "app").mkdir(parents=True)
-    (study / "derivatives" / "app" / "f").write_text("data\n")
-    git("add", "derivatives/app/f")
-    git("commit", "-q", "-m", "plain files")
-    git("checkout", "-q", "master")
+    subprocess.run(
+        ["git", "-C", str(study), "checkout", "-q", "-b", "derivatives"], check=True, env=base_env)
+    commit_file(study, base_env, "derivatives/app/f", "data\n")
+    subprocess.run(["git", "-C", str(study), "checkout", "-q", "master"], check=True, env=base_env)
 
     result = run_setup(["a"])
     assert result.returncode == 1, result.stdout + result.stderr
@@ -320,21 +459,29 @@ def test_failed_run_leaves_tracked_files_under_the_app_path_alone(
     assert git_out(study, "show", "derivatives:derivatives/app/f") == "data"
 
 
-def test_unrestorable_gitmodules_keeps_the_saved_copy(
-    run_setup, tmp_path, server, base_env
+@pytest.mark.parametrize("outer_repo", [False, True])
+def test_study_that_is_not_its_own_repo_is_not_registered(
+    run_setup, marker, server, base_env, outer_repo
 ):
-    run_setup(["a"], "--dry-run")
-    study = server / "a"
-    (study / ".gitmodules").write_text("# committed\n")
-    for args in (["add", ".gitmodules"], ["commit", "-q", "-m", "gm"]):
-        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
-    (study / ".gitmodules").write_text("# my edit\n")
-    failing_commit(study, "chmod a-w .gitmodules")
-    (tmp_path / "saved").mkdir()
-    base_env["TMPDIR"] = str(tmp_path / "saved")
+    server.mkdir()
+    if outer_repo:
+        subprocess.run(["git", "init", "-q", "-b", "master", str(server)], check=True, env=base_env)
+        commit_file(server, base_env, "a/README", "outer\n")
+        (server / "a" / "README").write_text("edit\n")
+        before, refs = snapshot(server)[:4], git_out(server, "show-ref")
+    result = run_setup(["a"], make_study=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert marker("a").exists()
+    assert "registration skipped" in result.stdout
+    assert not (server / "a" / ".gitmodules").exists()
+    if outer_repo:
+        assert snapshot(server)[:4] == before and git_out(server, "show-ref") == refs
+        assert (server / "a" / "README").read_text() == "edit\n"
+        assert not (server / ".gitmodules").exists()
 
-    result = run_setup(["a"])
-    assert result.returncode == 1, result.stdout + result.stderr
-    (copy,) = (tmp_path / "saved").iterdir()
-    assert copy.read_text() == "# my edit\n"
-    assert str(copy) in result.stderr
+
+def test_registers_the_folder_of_the_output_url_not_the_app_name(run_setup, server, study):
+    result = run_setup(
+        ["a"], output_tpl=f"ssh://fakehost{server}/{{dataset_id}}/derivatives/app_v2/")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert registered_paths(study) == ["derivatives/app_v2"]

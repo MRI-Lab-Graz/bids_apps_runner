@@ -775,10 +775,13 @@ cmd_setup() {
         # itself a derivative (qsiprep/fmriprep output), and registering there
         # nests the output inside the wrong repo. Input URL is only the
         # fallback for an output path that isn't under derivatives/.
-        local reg_host reg_path
+        # The folder registered there is the URL's, which may differ from app_name.
+        local reg_host reg_path reg_app="$APP_NAME"
         if [[ "$remote_path" == */derivatives/* ]]; then
             reg_host="$ssh_host"
             reg_path="${remote_path%/derivatives/*}"
+            reg_app="${remote_path##*/derivatives/}"
+            reg_app="${reg_app%/}"
         elif [[ "$input_url" == ssh://* ]]; then
             local input_server_path="${input_url#ssh://}"
             reg_host="${input_server_path%%/*}"
@@ -829,58 +832,71 @@ cmd_setup() {
             "git -C '${remote_path}' config receive.denyCurrentBranch updateInstead" \
             || { warn "[$DS] Could not set receive.denyCurrentBranch=updateInstead on server repo – skipping"; failed=$((failed + 1)); continue; }
 
-        # 2b. Register the output dataset as a subdataset of the INPUT dataset
-        #    on the server, confined to a "derivatives" branch of the input
-        #    dataset. The input dataset's default branch (whatever it was
-        #    checked out to beforehand, typically master) is restored
-        #    afterward, so a plain clone of the input dataset keeps showing
-        #    raw BIDS data only -- the derivatives link is opt-in via
-        #    `git checkout derivatives`. Idempotent: skips registration if the
-        #    committed .gitmodules there already has this app's subdataset.
-        run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN" <<'REMOTE_SCRIPT' \
-            || { warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on the study dataset – skipping"; failed=$((failed + 1)); continue; }
-set -e
+        # 2b. Register the output dataset as a subdataset of the study dataset
+        #    on the server, on its "derivatives" branch only, so a plain clone
+        #    of the study keeps showing raw BIDS data -- the derivatives link is
+        #    opt-in via `git checkout derivatives`. Colleagues work in that
+        #    repo: the commit is built from git objects and the branch moved
+        #    with a compare-and-swap; worktree, index and HEAD are never touched.
+        run ssh "$reg_host" bash -s -- "$reg_path" "$reg_app" "$REMOTE_BIN" <<'REMOTE_SCRIPT' \
+            || { warn "[$DS] Could not register derivatives/${reg_app} on the study dataset – skipping"; failed=$((failed + 1)); continue; }
+set -eo pipefail
 cd "$1"
-app_name="$2"
+app_path="derivatives/$2"
 [[ -z "${3:-}" ]] || export PATH="$3:$PATH"
-default_branch=$(git symbolic-ref --short HEAD)
-# Whatever fails below, leave the shared study repo on the branch it was on.
-uncommitted=false saved=""
-restore() {
-    set +e
-    if $uncommitted; then
-        # Undo only what this run did: the two index entries back to HEAD, and
-        # .gitmodules as it was (it may hold someone's unstaged edit).
-        git update-index --force-remove -- .gitmodules "derivatives/${app_name}"
-        # -r: a `tree` entry (app dir tracked as plain files) would corrupt the index.
-        git ls-tree -r HEAD -- .gitmodules "derivatives/${app_name}" | git update-index --index-info
-        if [[ -z "$saved" ]]; then
-            rm -f .gitmodules
-        elif ! cp "$saved" .gitmodules; then
-            echo "Could not restore $PWD/.gitmodules; its previous content is in $saved on this server" >&2
-            saved="" # the only copy of an unstaged edit: keep it
-        fi
-    fi
-    [[ -z "$saved" ]] || rm -f "$saved"
-    git checkout "$default_branch" >/dev/null 2>&1 ||
-        echo "Study repo $PWD is left on branch $(git symbolic-ref --short HEAD), not $default_branch: check out $default_branch there" >&2
-}
-trap restore EXIT
-git checkout derivatives 2>/dev/null || git checkout -b derivatives
-# Registered means committed: an entry left staged or on disk by a failed
-# commit must not count.
-if ! git config --blob HEAD:.gitmodules --get-regexp '\.path$' 2>/dev/null |
-        cut -d' ' -f2- | grep -qxF "derivatives/${app_name}"; then
-    if [[ -e .gitmodules ]]; then saved=$(mktemp); cp .gitmodules "$saved"; fi
-    uncommitted=true
-    git submodule add "./derivatives/${app_name}" "derivatives/${app_name}"
-    # Only these two paths: datalad >= 1.8's bare `save` also stages every
-    # subject subdataset's newer state and then fails, which on 2026-12-17 left
-    # the shared study repo on `derivatives` with 37 staged paths.
-    git commit -q -m "Register ${app_name} derivatives subdataset" -- .gitmodules "derivatives/${app_name}"
-    uncommitted=false
+ref=refs/heads/derivatives
+fail() { echo "Study repo $PWD: $1" >&2; exit 1; }
+if [[ "$(git rev-parse --show-toplevel 2>/dev/null)" != "$(pwd -P)" ]]; then
+    echo "Note: $PWD is not a git repository of its own; registration skipped"
+    exit 0
 fi
-git checkout "$default_branch"
+
+# graft <tree> <path> <"mode type sha">: print <tree> with <path> set to that entry.
+graft() {
+    local name="${2%%/*}" entry="$3" rest
+    if [[ "$2" == */* ]]; then
+        entry=$(git ls-tree "$1" -- "$name") || return 1
+        entry="${entry%%$'\t'*}"
+        [[ "${entry:=040000 tree $empty}" == "040000 tree "* ]] || return 1
+        entry=$(graft "${entry##* }" "${2#*/}" "$3") || return 1
+        entry="040000 tree $entry"
+    fi
+    rest=$(git ls-tree "$1" | awk -F'\t' -v name="$name" '$2 != name') || return 1
+    printf '%s%s\t%s\n' "${rest:+$rest$'\n'}" "$entry" "$name" | git mktree
+}
+gitmodules=$(mktemp)
+trap 'rm -f "$gitmodules"' EXIT
+
+for _ in 1 2 3 4 5; do
+    old=$(git rev-parse -q --verify "$ref^{commit}") || old=""
+    base=$(git rev-parse --verify "${old:-HEAD}^{commit}")
+    : > "$gitmodules"
+    entry=$(git ls-tree "$base" -- .gitmodules)
+    if [[ -n "$entry" ]]; then
+        git cat-file blob "$base:.gitmodules" > "$gitmodules"
+    fi
+    link=$(git ls-tree "$base" -- "$app_path")
+    [[ -z "$link" || "$link" == "160000 "* ]] || fail "$app_path is tracked there as plain files"
+    # No grep -q: with pipefail its early exit could read as "not registered".
+    if [[ -n "$link" ]] && git config -f "$gitmodules" --get-regexp '\.path$' |
+            cut -d' ' -f2- | grep -xF "$app_path" >/dev/null; then
+        exit 0
+    fi
+    [[ "$(git symbolic-ref -q HEAD || true)" != "$ref" ]] ||
+        fail "the branch derivatives is checked out; check out its default branch there"
+    head=$(cd "$app_path" && [[ "$(git rev-parse --show-toplevel)" == "$(pwd -P)" ]] &&
+        git rev-parse -q --verify "HEAD^{commit}") || fail "$app_path is not a repository with a commit"
+    git config -f "$gitmodules" "submodule.$app_path.path" "$app_path"
+    git config -f "$gitmodules" "submodule.$app_path.url" "./$app_path"
+    blob=$(git hash-object -w --stdin < "$gitmodules")
+    empty=$(git mktree </dev/null)
+    tree=$(graft "$base" .gitmodules "100644 blob $blob")
+    tree=$(graft "$tree" "$app_path" "160000 commit $head")
+    new=$(git commit-tree "$tree" -p "$base" -m "Register $2 derivatives subdataset")
+    # All zeros: the branch must not exist yet.
+    if git update-ref "$ref" "$new" "${old:-$(printf '%040d' 0)}"; then exit 0; fi
+done
+fail "could not move the branch derivatives (someone else keeps changing it, or it is locked)"
 REMOTE_SCRIPT
 
         # 3. Clone output to shared HPC location (for cheap per-job clones)

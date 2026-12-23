@@ -20,7 +20,9 @@ else
     problem "cannot create a temporary directory on the server" "free space in its temp directory"
 fi
 
-if git -C "$study" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+# Its own repo only: a plain directory inside another repo is not our business.
+real=$(cd "$study" 2>/dev/null && pwd -P)
+if [[ -n "$real" && "$(git -C "$real" rev-parse --show-toplevel 2>/dev/null)" == "$real" ]]; then
     cd "$study" || exit 1
     if ! branch=$(git symbolic-ref -q --short HEAD); then
         problem "study repo $study has a detached HEAD" "check out its default branch there"
@@ -33,9 +35,9 @@ if git -C "$study" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         problem "study repo $study has an index.lock" \
             "make sure no git process is running there, then remove .git/index.lock"
 elif [[ -e "$study/.git" ]]; then
-    out=$(git -C "$study" rev-parse --is-inside-work-tree 2>&1)
+    out=$(git -C "$study" rev-parse --show-toplevel 2>&1)
     problem "git cannot read study repo $study (${out%%$'\n'*})" "repair the repo or its permissions"
 else
-    echo "Note: $study is not a git repository; study repo checks skipped"
+    echo "Note: $study is not a git repository of its own; study repo checks skipped"
 fi
 exit "$bad"

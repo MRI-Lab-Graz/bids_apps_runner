@@ -108,6 +108,21 @@ def test_path_that_is_not_a_repo_warns_only(tmp_path, precheck):
     assert "not a git repository" in r.stdout
 
 
+def test_plain_dir_inside_another_repo_does_not_check_that_repo(study, precheck):
+    study.make("staged")
+    (study.path / "sub").mkdir()
+    r = precheck(study.path / "sub")
+    assert r.returncode == 0, r.stderr
+    assert "not a git repository" in r.stdout
+
+
+def test_symlinked_study_path_is_still_checked(study, precheck, tmp_path):
+    study.make("staged")
+    (tmp_path / "link").symlink_to(study.path)
+    r = precheck(tmp_path / "link")
+    assert r.returncode == 1 and "staged" in r.stderr
+
+
 def test_repo_git_cannot_read_is_reported(tmp_path, precheck):
     (tmp_path / "broken" / ".git").mkdir(parents=True)
     r = precheck(tmp_path / "broken")

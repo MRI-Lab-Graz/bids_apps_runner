@@ -13,7 +13,7 @@ SETUP = SRC[SRC.find("cmd_setup() {") : SRC.find("prefetch_extra_inputs() {")]
 
 def test_registration_parent_comes_from_output_url_not_input_url():
     assert 'reg_path="${remote_path%/derivatives/*}"' in SETUP
-    assert 'run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME"' in SETUP
+    assert 'run ssh "$reg_host" bash -s -- "$reg_path" "$reg_app"' in SETUP
     assert "input_remote_path" not in SETUP
 
 
@@ -33,16 +33,13 @@ def test_remote_bin_is_read_from_config_and_defaults_to_empty():
 def test_remote_bin_prefixes_the_remote_create_and_the_registration_script():
     assert "export PATH='${REMOTE_BIN}':" in SETUP
     assert '"${remote_path_prefix}mkdir -p' in SETUP
-    assert 'bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN"' in SETUP
+    assert 'bash -s -- "$reg_path" "$reg_app" "$REMOTE_BIN"' in SETUP
     assert 'export PATH="$3:$PATH"' in SETUP
 
 
-def test_registration_commits_only_gitmodules_and_the_new_subdataset():
-    assert '-- .gitmodules "derivatives/${app_name}"' in SETUP
-    assert "datalad save" not in SETUP.split("REMOTE_SCRIPT'")[1]
-
-
-def test_registration_restores_the_default_branch_even_when_it_fails():
-    # a failed `git submodule add` used to leave the shared study repo on `derivatives`
-    assert "trap restore EXIT" in SETUP
-    assert 'git checkout "$default_branch" >/dev/null 2>&1 ||' in SETUP
+def test_registration_never_touches_the_shared_worktree_or_index():
+    # 2026-12-17: a checkout-based registration left the shared study repo on
+    # `derivatives` with 37 staged paths. Behaviour: test_cohort_setup_run.py.
+    remote = SETUP.split("REMOTE_SCRIPT'")[1].split("\nREMOTE_SCRIPT\n")[0]
+    for command in ("datalad", "git checkout", "git add", "git submodule", "git commit "):
+        assert command not in remote
