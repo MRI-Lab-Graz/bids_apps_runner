@@ -58,6 +58,9 @@ a failed part stays counted.
   read from the form, including the preset's FreeSurfer/FastSurfer adapter
   adjustment that `saveHPCSettings` does today. `saveHPCSettings` goes.
 - SLURM fields unchanged or not shown (no SLURM): the saved values are kept.
+  Exception, found while planning: on a SLURM host, settings on screen that
+  were never saved (a new project's preset values) count as one unsaved item
+  and are written; otherwise cohort submit stays blocked with nothing to save.
 - SLURM fields changed but incomplete or malformed (no partition, `32x`): the
   rest is saved, the SLURM settings are not, the reason is shown and those
   fields stay counted.
