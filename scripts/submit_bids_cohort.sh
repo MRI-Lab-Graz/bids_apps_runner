@@ -725,6 +725,10 @@ cmd_setup() {
         local output_url="${OUTPUT_URL_TPL/\{dataset_id\}/$DS}"
         resolve_output_clone "$DS"
         local output_clone="$OUTPUT_CLONE"
+        # "Setup done" for the GUI. Removed first, so a failed re-run cannot
+        # leave an earlier run's marker behind.
+        local done_marker="${output_clone}/.git/prism_setup_done"
+        run rm -f "$done_marker"
 
         log "[$DS] --- setup ---"
 
@@ -875,11 +879,12 @@ REMOTE_SCRIPT
             run git -C "$output_clone" checkout -b derivatives
         fi
 
+        $DRY_RUN || printf '%s\n%s\n' "$(date +%F)" "$output_url" > "$done_marker"
         log "[$DS] Setup complete"
     done
 
     log "Setup finished. Failures: ${failed}/${#DATASETS[@]}"
-    [[ $failed -eq 0 ]] || warn "Re-run with -d DATASET_ID for failed datasets"
+    [[ $failed -eq 0 ]] || { warn "Re-run with -d DATASET_ID for failed datasets"; return 1; }
 }
 
 # ── Phase 2: submit ───────────────────────────────────────────────────────────
