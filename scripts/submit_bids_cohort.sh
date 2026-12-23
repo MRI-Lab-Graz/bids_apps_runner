@@ -845,17 +845,34 @@ app_name="$2"
 [[ -z "${3:-}" ]] || export PATH="$3:$PATH"
 default_branch=$(git symbolic-ref --short HEAD)
 # Whatever fails below, leave the shared study repo on the branch it was on.
-trap 'git checkout "$default_branch" >/dev/null 2>&1 || true' EXIT
+uncommitted=false saved=""
+restore() {
+    set +e
+    if $uncommitted; then
+        # Undo only what this run did: the two index entries back to HEAD, and
+        # .gitmodules as it was (it may hold someone's unstaged edit).
+        git update-index --force-remove -- .gitmodules "derivatives/${app_name}"
+        git ls-tree HEAD -- .gitmodules "derivatives/${app_name}" | git update-index --index-info
+        if [[ -n "$saved" ]]; then cp "$saved" .gitmodules; else rm -f .gitmodules; fi
+    fi
+    [[ -z "$saved" ]] || rm -f "$saved"
+    git checkout "$default_branch" >/dev/null 2>&1 ||
+        echo "Study repo $PWD is left on branch $(git symbolic-ref --short HEAD), not $default_branch: check out $default_branch there" >&2
+}
+trap restore EXIT
 git checkout derivatives 2>/dev/null || git checkout -b derivatives
 # Registered means committed: an entry left staged or on disk by a failed
 # commit must not count.
 if ! git config --blob HEAD:.gitmodules --get-regexp '\.path$' 2>/dev/null |
         cut -d' ' -f2- | grep -qxF "derivatives/${app_name}"; then
+    if [[ -e .gitmodules ]]; then saved=$(mktemp); cp .gitmodules "$saved"; fi
+    uncommitted=true
     git submodule add "./derivatives/${app_name}" "derivatives/${app_name}"
     # Only these two paths: datalad >= 1.8's bare `save` also stages every
     # subject subdataset's newer state and then fails, which on 2026-12-17 left
     # the shared study repo on `derivatives` with 37 staged paths.
     git commit -q -m "Register ${app_name} derivatives subdataset" -- .gitmodules "derivatives/${app_name}"
+    uncommitted=false
 fi
 git checkout "$default_branch"
 REMOTE_SCRIPT

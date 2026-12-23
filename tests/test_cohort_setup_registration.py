@@ -44,4 +44,5 @@ def test_registration_commits_only_gitmodules_and_the_new_subdataset():
 
 def test_registration_restores_the_default_branch_even_when_it_fails():
     # a failed `git submodule add` used to leave the shared study repo on `derivatives`
-    assert "trap 'git checkout \"$default_branch\"" in SETUP
+    assert "trap restore EXIT" in SETUP
+    assert 'git checkout "$default_branch" >/dev/null 2>&1 ||' in SETUP

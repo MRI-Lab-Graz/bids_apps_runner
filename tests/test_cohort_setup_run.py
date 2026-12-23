@@ -216,28 +216,82 @@ def test_bad_study_repo_stops_the_dataset_before_any_server_write(
     assert git_out(study, "diff-index", "--cached", "--name-only", "HEAD") == "new"
 
 
-def test_rerun_after_failed_commit_completes_the_registration(
-    run_setup, marker, server, base_env
-):
-    run_setup(["a"], "--dry-run")
-    study = server / "a"
+def failing_commit(study, body=""):
     hook = study / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.write_text(f"#!/bin/sh\n{body}\nexit 1\n")
     hook.chmod(0o755)
+    return hook
 
-    def unstage():
-        subprocess.run(["git", "-C", str(study), "reset", "-q"], check=True, env=base_env)
 
-    assert run_setup(["a"]).returncode == 1
-    assert run_setup(["a"]).returncode == 1  # leftovers still staged
-    unstage()
-    assert run_setup(["a"]).returncode == 1  # hook still failing
-    unstage()
+def staged(study):
+    return git_out(study, "diff-index", "--cached", "--name-only", "HEAD")
+
+
+def register_other_app(study, env):
+    """app1 already committed on the study's derivatives branch."""
+    def git(*args):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=env)
+
+    git("checkout", "-q", "-b", "derivatives")
+    (study / ".gitmodules").write_text(
+        '[submodule "derivatives/app1"]\n\tpath = derivatives/app1\n\turl = ./derivatives/app1\n'
+    )
+    git("add", ".gitmodules")
+    sha = git_out(study, "rev-parse", "HEAD")
+    git("update-index", "--add", "--cacheinfo", f"160000,{sha},derivatives/app1")
+    git("commit", "-q", "-m", "app1")
+    git("checkout", "-q", "master")
+
+
+@pytest.mark.parametrize("other_app", [False, True])
+def test_rerun_after_failed_commit_completes_the_registration(
+    run_setup, marker, server, base_env, other_app
+):
+    run_setup(["a"], "--dry-run")  # creates the study repo only
+    study = server / "a"
+    if other_app:
+        register_other_app(study, base_env)
+    hook = failing_commit(study)
+
+    for _ in range(2):
+        result = run_setup(["a"])
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+        assert staged(study) == ""
+        assert not (study / ".gitmodules").exists()
+        assert (study / "derivatives" / "app" / ".git").is_dir()
+
     hook.unlink()
     result = run_setup(["a"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert marker("a").exists()
-    assert "derivatives/app" in git_out(study, "show", "derivatives:.gitmodules")
+    registered = git_out(study, "show", "derivatives:.gitmodules")
+    assert "derivatives/app" in registered
+    assert ("derivatives/app1" in registered) == other_app
     assert git_out(study, "show", "--name-only", "--format=", "derivatives", "--").split() == [
         ".gitmodules", "derivatives/app"]
     assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+
+
+def test_failed_run_keeps_an_unstaged_gitmodules_edit(run_setup, server, base_env):
+    run_setup(["a"], "--dry-run")
+    study = server / "a"
+    (study / ".gitmodules").write_text("# committed\n")
+    for args in (["add", ".gitmodules"], ["commit", "-q", "-m", "gm"]):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
+    (study / ".gitmodules").write_text("# committed\n# my edit\n")
+    failing_commit(study)
+
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (study / ".gitmodules").read_text() == "# committed\n# my edit\n"
+    assert staged(study) == ""
+    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+
+
+def test_failed_switch_back_names_the_branch_left_behind(run_setup, server):
+    run_setup(["a"], "--dry-run")
+    failing_commit(server / "a", 'touch "$(git rev-parse --git-dir)/HEAD.lock"')
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "left on branch derivatives" in result.stderr
