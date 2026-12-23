@@ -1,16 +1,22 @@
-"""start_gui.sh prints a login-node hint (and keeps going) on a bare SLURM login node."""
+"""On a bare SLURM login node start_gui.sh hands over to the compute-node launcher."""
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
-HINT = "start_gui_on_node.sh"
+HANDOVER = "compute-node launcher ran"
 
 
 def _run(tmp_path, with_sbatch, env_extra=None):
     script = tmp_path / "start_gui.sh"
     shutil.copy(ROOT / "start_gui.sh", script)  # no .appsrunner next to it -> exits 1
+    (tmp_path / "scripts").mkdir()
+    stub = tmp_path / "scripts" / "start_gui_on_node.sh"
+    stub.write_text(f"#!/bin/bash\necho '{HANDOVER}'\n")
+    stub.chmod(0o755)
     bindir = tmp_path / "bin"
     bindir.mkdir()
     # Restricted PATH: only what the script needs, so sbatch is truly absent.
@@ -27,17 +33,21 @@ def _run(tmp_path, with_sbatch, env_extra=None):
     )
 
 
-def test_hint_shown_on_bare_login_node(tmp_path):
+def test_bare_login_node_starts_on_a_compute_node(tmp_path):
     r = _run(tmp_path, with_sbatch=True)
-    assert HINT in r.stderr
-    assert r.returncode == 1  # continued past the hint to the venv check
+    assert HANDOVER in r.stdout
+    assert r.returncode == 0  # replaced by the launcher, no GUI here
 
 
-def test_no_hint_inside_allocation(tmp_path):
-    r = _run(tmp_path, with_sbatch=True, env_extra={"SLURM_JOB_ID": "1"})
-    assert HINT not in r.stderr
-
-
-def test_no_hint_without_sbatch(tmp_path):
-    r = _run(tmp_path, with_sbatch=False)
-    assert HINT not in r.stderr
+@pytest.mark.parametrize(
+    "with_sbatch, env",
+    [
+        (True, {"SLURM_JOB_ID": "1"}),  # inside an allocation: no loop
+        (True, {"PRISM_GUI_ON_LOGIN": "1"}),
+        (False, {}),
+    ],
+)
+def test_otherwise_starts_here(tmp_path, with_sbatch, env):
+    r = _run(tmp_path, with_sbatch, env)
+    assert HANDOVER not in r.stdout
+    assert r.returncode == 1  # continued to the venv check

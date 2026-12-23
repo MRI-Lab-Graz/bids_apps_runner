@@ -58,13 +58,15 @@ This tool gives you, in a browser GUI (or from scripts):
 
 ## Getting started: the browser GUI
 
-The GUI is the main way to use this tool. It is a lightweight Flask/Waitress app (`prism_app_runner.py`) that runs on your machine (or on the cluster login node) and opens in your browser — no web server to set up.
+The GUI is the main way to use this tool. It is a lightweight Flask/Waitress app (`prism_app_runner.py`) that runs on your machine (on a SLURM cluster, in a small compute-node job) and opens in your browser — no web server to set up.
 
 1. **Start it**
 
    ```bash
    ./start_gui.sh            # or: python prism_app_runner.py
    ```
+
+   On a SLURM login node `start_gui.sh` starts the GUI on a compute node and prints how to reach it from your computer. Set `PRISM_GUI_ON_LOGIN=1` to keep it on the login node.
 
 2. **Open the URL it prints**, e.g. `http://localhost:5055/?token=…` (the first free port from 5055 up; 5000 is taken by AirPlay on Macs). Open that exact URL once; the token is what keeps other users of the same machine out — see *Security defaults* below. On a remote machine, forward the port (in VS Code: the PORTS panel).
 3. **Projects tab** — create a project: choose your BIDS folder (a local folder, or a study from your DataLad server once a site is configured), the container, and the app's options. The GUI reads the container's `--help` and offers the app's own arguments. Save.
