@@ -1916,6 +1916,7 @@ async function downloadSelectedContainer() {
         setBtn('Download', false);
         if (refusedWhileLoading(clickToken)) return;
         await scanContainers(null, { silent: true });
+        if (refusedWhileLoading(clickToken)) return;
         selectContainer(name);
         updateFetchHelpBtnVisibility();
         updateContainerDownloadBtnVisibility();

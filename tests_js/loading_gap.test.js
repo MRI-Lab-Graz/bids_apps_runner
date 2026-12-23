@@ -97,6 +97,42 @@ describe('refused while loading', () => {
         refused();
     });
 
+    it('Download, when a load starts during the rescan', async () => {
+        saveState.commitUnlessStale(() => false);   // the first load has finished
+        $('container_folder').value = '/c';
+        populateContainerSelects([
+            { name: 'fmriprep/fmriprep_1.0.sif', local: false },
+            { name: 'fmriprep/fmriprep_2.0.sif', local: false },
+        ]);
+        $('container_select').value = 'fmriprep/fmriprep_1.0.sif';
+        const btn = document.createElement('button');
+        btn.id = 'containerDownloadBtn';
+        $('container_select').after(btn);
+        window.fetch = vi.fn(async (url) => reply(
+            String(url).startsWith('/fetch_container_status') ? { status: 'completed' } : { job_id: 'j' },
+        ));
+        // The new project's load restores its own container while the rescan runs.
+        const realScan = window.scanContainers;
+        const scan = vi.fn(async () => {
+            startLoad();
+            $('container_select').value = 'fmriprep/fmriprep_2.0.sif';
+            return true;
+        });
+        window.scanContainers = scan;
+        vi.stubGlobal('setTimeout', (fn) => { fn(); return 0; });
+        try {
+            await downloadSelectedContainer();
+        } finally {
+            vi.unstubAllGlobals();
+            window.scanContainers = realScan;
+        }
+        expect(scan).toHaveBeenCalled();
+        expect($('container_select').value).toBe('fmriprep/fmriprep_2.0.sif');
+        expect(btn.disabled).toBe(false);
+        expect(btn.innerHTML).toBe('Download');
+        refused();
+    });
+
     it('Load Config, the button and a picked file', async () => {
         await loadExistingConfig();
         await loadConfigDetails('c.json');
