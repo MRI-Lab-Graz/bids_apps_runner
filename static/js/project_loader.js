@@ -221,6 +221,15 @@ function setNavbarProjectName(name) {
     }
 }
 
+// A user action must not write fields while a restore is filling the form: the
+// restore's snapshot would show them as saved. For a reply, pass the load token
+// from the click: a load that started since then drops it too.
+function refusedWhileLoading(token = activeProjectLoadToken) {
+    if (token === activeProjectLoadToken && !window.saveState?.loading?.()) return false;
+    showStatus('A project or preset is loading, so this was not applied. Try again when loading has finished.', true);
+    return true;
+}
+
 async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     if (window.pilotPanel) pilotPanel.paramsChanged();
     if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
@@ -479,6 +488,8 @@ async function deleteActivePipelinePreset() {
 function applyMachineSettingsToRunnerForm(options = {}) {
     const silent = !!options.silent;
     const fillOnlyEmpty = !!options.fillOnlyEmpty;
+    // silent: the restore's own fill. Otherwise it is the button.
+    if (!silent && refusedWhileLoading()) return false;
     const effective = globalMachineSettings && globalMachineSettings.effective;
     if (!effective) {
         if (!silent) showStatus('Load machine settings first.', true);
@@ -1587,6 +1598,10 @@ function onContainerAppChange() {
 
 async function scanContainers(loadToken = null, options = {}) {
     const silent = !!options.silent;
+    // No loadToken: a user action, not the restore.
+    const byUser = loadToken === null;
+    const clickToken = byUser ? activeProjectLoadToken : null;
+    if (byUser && refusedWhileLoading()) return false;
     applyVersionedOutputPaths({ source: 'machine-settings' });
     const f = document.getElementById('container_folder').value;
     if (!f) {
@@ -1602,7 +1617,7 @@ async function scanContainers(loadToken = null, options = {}) {
             body: JSON.stringify({ folder: f }),
         });
         const data = await resp.json();
-        if (isStaleProjectLoad(loadToken)) return false;
+        if (byUser ? refusedWhileLoading(clickToken) : isStaleProjectLoad(loadToken)) return false;
         if (data.error) {
             if (!silent) showStatus(data.error, true);
             return false;
@@ -1643,6 +1658,8 @@ async function scanContainers(loadToken = null, options = {}) {
 }
 
 async function fetchDockerRepoTags() {
+    if (refusedWhileLoading()) return;
+    const clickToken = activeProjectLoadToken;
     const repo = document.getElementById('container_docker_repo').value.trim();
     const tagSelect = document.getElementById('container_docker_tag');
 
@@ -1651,7 +1668,9 @@ async function fetchDockerRepoTags() {
         return;
     }
 
-    tagSelect.innerHTML = '<option>Loading...</option>';
+    // value '' so a load that snapshots meanwhile does not record the placeholder.
+    const placeholder = new Option('Loading...', '');
+    tagSelect.replaceChildren(placeholder);
     try {
         const resp = await fetch('/get_docker_tags', {
             method: 'POST',
@@ -1659,6 +1678,10 @@ async function fetchDockerRepoTags() {
             body: JSON.stringify({ repo: repo }),
         });
         const data = await resp.json();
+        if (refusedWhileLoading(clickToken)) {
+            placeholder.remove();
+            return;
+        }
 
         if (data.tags && data.tags.length > 0) {
             tagSelect.innerHTML = '';
@@ -1675,6 +1698,10 @@ async function fetchDockerRepoTags() {
             scheduleRunnerPreflightRefresh();
         }
     } catch (e) {
+        if (refusedWhileLoading(clickToken)) {
+            placeholder.remove();
+            return;
+        }
         showStatus('Failed to fetch Docker tags', true);
         tagSelect.innerHTML = '<option value="latest">latest (fallback)</option>';
         scheduleRunnerPreflightRefresh();
@@ -1847,6 +1874,8 @@ function containerFetchProgress(logTail) {
 // /fetch_container_status, showing progress on the Download button, and
 // once it is on disk selects it and loads its options.
 async function downloadSelectedContainer() {
+    if (refusedWhileLoading()) return;
+    const clickToken = activeProjectLoadToken;
     const folder = (document.getElementById('container_folder').value || '').trim();
     const name = document.getElementById('container_select').value;
     if (!folder || !name) return;
@@ -1885,6 +1914,7 @@ async function downloadSelectedContainer() {
             setBtn(`${spinner}Downloading ${containerFetchProgress(data.log_tail)}`, true);
         }
         setBtn('Download', false);
+        if (refusedWhileLoading(clickToken)) return;
         await scanContainers(null, { silent: true });
         selectContainer(name);
         updateFetchHelpBtnVisibility();
@@ -1917,6 +1947,9 @@ function _hideStaleOptionsNotice() {
 async function fetchAppOptions(loadToken = null, options = {}) {
     const quietSuccess = !!options.quietSuccess;
     const cachedHelp = options.cachedHelp || null;
+    const byUser = loadToken === null;
+    const clickToken = byUser ? activeProjectLoadToken : null;
+    if (byUser && refusedWhileLoading()) return;
     if (isStaleProjectLoad(loadToken)) return;
     const ref = _getSelectedContainerRef();
     const engine = ref ? ref.engine : document.getElementById('container_engine').value;
@@ -2003,7 +2036,7 @@ async function fetchAppOptions(loadToken = null, options = {}) {
             body: JSON.stringify({ container: container, container_engine: engine }),
         });
         const data = await resp.json();
-        if (isStaleProjectLoad(loadToken)) {
+        if (byUser ? refusedWhileLoading(clickToken) : isStaleProjectLoad(loadToken)) {
             endRunnerOptionsLoad('');
             return;
         }
@@ -2103,5 +2136,6 @@ function handleFreesurferBidsLongitudinalToggle() {
     if (presetSel.value !== 'custom' && Array.from(presetSel.options).some((o) => o.value === targetKey)) {
         presetSel.value = targetKey;
         applyHpcPreset();
+        window.saveState?.edited(presetSel);
     }
 }

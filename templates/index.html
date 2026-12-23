@@ -447,7 +447,7 @@
                             <button type="button" class="btn btn-outline-primary" onclick="applyMachineSettingsToRunnerForm()">
                                 <i class="fas fa-magic me-1"></i>Apply to Runner Form
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="loadGlobalSettings()">
+                            <button type="button" class="btn btn-outline-secondary" onclick="if (!refusedWhileLoading()) loadGlobalSettings()">
                                 <i class="fas fa-sync-alt me-1"></i>Reload
                             </button>
                         </div>
@@ -631,7 +631,7 @@
                                                 <select id="remote_dataset_study" class="form-select" onchange="updateRemoteCloneDirPreview()">
                                                     <option value="">Loading studies...</option>
                                                 </select>
-                                                <button type="button" class="btn btn-outline-secondary" onclick="loadRemoteStudies()" title="Refresh study list">
+                                                <button type="button" class="btn btn-outline-secondary" onclick="if (!refusedWhileLoading()) loadRemoteStudies()" title="Refresh study list">
                                                     <i class="fas fa-sync"></i>
                                                 </button>
                                             </div>
@@ -3309,6 +3309,7 @@
         }
 
         async function loadExistingConfig() {
+            if (refusedWhileLoading()) return;
             console.log("Loading existing configurations...");
             try {
                 const resp = await fetch('/list_configs');
@@ -3342,10 +3343,13 @@
             console.log("Loading details for:", filename);
             document.getElementById('configModal').style.display = 'none';
             document.body.style.overflow = 'auto';
+            if (refusedWhileLoading()) return;
+            const clickToken = activeProjectLoadToken;
             
             try {
                 const resp = await fetch(`/get_config?name=${encodeURIComponent(filename)}`);
                 const data = await resp.json();
+                if (refusedWhileLoading(clickToken)) return;
                 const cfg = data.config;
                 const pipelineState = ensureProjectPipelineState(cfg || {});
                 const activeEntry = pipelineState.pipelines[pipelineState.activePipeline] || {};
@@ -3417,6 +3421,7 @@
 
                         console.log("Auto-fetching help for Docker image...");
                         await fetchAppOptions();
+                        if (refusedWhileLoading(clickToken)) return;
                         
                         // Optionally, trigger a fetch of all tags in background
                         fetchDockerRepoTags();
@@ -3427,6 +3432,7 @@
                             const name = containerPath.substring(idx + 1);
                             document.getElementById('container_folder').value = folder;
                             await scanContainers();
+                            if (refusedWhileLoading(clickToken)) return;
                             
                             // If the container from config is not in the select (e.g. renamed or moved), add it
                             if (!selectContainer(name)) {
@@ -3435,9 +3441,11 @@
                                 s.value = name;
                             }
                             await checkAppVersion();
+                            if (refusedWhileLoading(clickToken)) return;
                             
                             console.log("Auto-fetching help for loaded container...");
                             await fetchAppOptions();
+                            if (refusedWhileLoading(clickToken)) return;
                         }
                     }
                 }
@@ -3486,22 +3494,22 @@
                 // Sync fields between tabs if empty
                 else if (tabId === 'checkTab') {
                     if (!document.getElementById('validation_bids_folder').value && document.getElementById('bids_folder').value) {
-                        document.getElementById('validation_bids_folder').value = document.getElementById('bids_folder').value;
+                        saveState.set(document.getElementById('validation_bids_folder'), document.getElementById('bids_folder').value);
                     }
                     const autoVersioning = !!document.getElementById('pipeline_auto_versioning')?.checked;
                     const derivRoot = (document.getElementById('pipeline_output_root').value || '').trim();
                     if (autoVersioning && derivRoot) {
-                        document.getElementById('validation_derivatives_folder').value = derivRoot;
+                        saveState.set(document.getElementById('validation_derivatives_folder'), derivRoot);
                         const appName = inferCurrentPipelineAppName();
                         const version = (document.getElementById('pipeline_version').value || '').trim();
                         if (appName) {
-                            document.getElementById('validation_pipeline').value = version ? `${appName}@${version}` : appName;
+                            saveState.set(document.getElementById('validation_pipeline'), version ? `${appName}@${version}` : appName);
                         }
                     } else if (!document.getElementById('validation_derivatives_folder').value && document.getElementById('output_folder').value) {
-                        document.getElementById('validation_derivatives_folder').value = document.getElementById('output_folder').value;
+                        saveState.set(document.getElementById('validation_derivatives_folder'), document.getElementById('output_folder').value);
                     }
                     if (!document.getElementById('validation_sessions').value && document.getElementById('expected_sessions').value) {
-                        document.getElementById('validation_sessions').value = document.getElementById('expected_sessions').value;
+                        saveState.set(document.getElementById('validation_sessions'), document.getElementById('expected_sessions').value);
                     }
                     scheduleCheckPreflightRefresh();
                 } else if (tabId === 'buildTab') {
@@ -4069,9 +4077,9 @@
 
         function clearValidationOutput() {
             document.getElementById('validationOutput').innerText = '';
-            document.getElementById('validation_verbose').checked = false;
-            document.getElementById('validation_quiet').checked = false;
-            document.getElementById('validation_missing_only').checked = false;
+            saveState.set(document.getElementById('validation_verbose'), false);
+            saveState.set(document.getElementById('validation_quiet'), false);
+            saveState.set(document.getElementById('validation_missing_only'), false);
             _setUtilityStatus(document.getElementById('validationStatusBox'), '');
             const resDiv = document.getElementById('validationDetailsResults');
             if (resDiv) resDiv.innerHTML = '';
@@ -4250,7 +4258,7 @@
             
             if (customVal.includes('--output-spaces')) {
                 // Update existing in custom args
-                customArgsEl.value = customVal.replace(/--output-spaces\s+([^\-]+|$)/, spacesArgLine + ' ');
+                saveState.set(customArgsEl, customVal.replace(/--output-spaces\s+([^\-]+|$)/, spacesArgLine + ' '));
                 document.getElementById('tfModal').style.display = 'none';
                 showStatus(`Updated TemplateFlow spaces in Custom Arguments.`);
                 return;
@@ -4262,10 +4270,10 @@
                 const flag = el.dataset.flag;
                 if (flag === '--output-spaces' || flag === '--space') {
                     if (el.tagName === 'TEXTAREA') {
-                        el.value = sels.join('\n');
+                        saveState.set(el, sels.join('\n'));
                         appliedToDynamic = true;
                     } else if (el.tagName === 'INPUT' && el.type === 'text') {
-                        el.value = spacesArgValue;
+                        saveState.set(el, spacesArgValue);
                         appliedToDynamic = true;
                     }
                 }
@@ -4278,7 +4286,7 @@
             }
 
             // 3. Last resort: Append to custom args
-            customArgsEl.value = (customVal ? customVal + '\n' : '') + spacesArgLine;
+            saveState.set(customArgsEl, (customVal ? customVal + '\n' : '') + spacesArgLine);
             document.getElementById('tfModal').style.display = 'none';
             showStatus(`Added --output-spaces to Custom Arguments.`);
         }
@@ -4320,6 +4328,7 @@
                     if (previous && data.pipelines.includes(previous)) {
                         sel.value = previous;
                     }
+                    if (sel.value !== previous) saveState.edited(sel);
                     _setUtilityStatus(document.getElementById('validationStatusBox'), `Found ${data.pipelines.length} pipelines.`);
                 } else if (data.error) {
                     _setUtilityStatus(document.getElementById('validationStatusBox'), data.error, true);
@@ -5235,6 +5244,7 @@
             if (presetSel.value !== 'custom' && Array.from(presetSel.options).some((o) => o.value === targetKey)) {
                 presetSel.value = targetKey;
                 applyHpcPreset();
+                window.saveState?.edited(presetSel);
             }
         }
 

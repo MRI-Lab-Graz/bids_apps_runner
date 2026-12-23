@@ -16,7 +16,7 @@ beforeEach(() => {
     window.saveState = { refresh: vi.fn(), edited: vi.fn() };
     Object.assign(window, {
         _bidsSourceMode: 'local', _remoteStudiesLoaded: true,
-        showStatus: () => {}, isStaleProjectLoad: () => false,
+        showStatus: () => {}, isStaleProjectLoad: () => false, activeProjectLoadToken: 0,
         scheduleRunnerPreflightRefresh: () => {}, scheduleCheckPreflightRefresh: () => {},
         applyVersionedOutputPaths: () => {},
     });

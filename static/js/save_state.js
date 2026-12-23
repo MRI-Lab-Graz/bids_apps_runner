@@ -75,6 +75,14 @@
         refresh();
     }
 
+    // For code that fills a field on a user action: no event fires by itself.
+    function set(el, value) {
+        const prop = el.type === 'checkbox' ? 'checked' : 'value';
+        const before = el[prop];
+        el[prop] = value;
+        if (el[prop] !== before) edited(el);
+    }
+
     function refresh() {
         const btn = document.getElementById('saveBtn');
         if (btn) {
@@ -150,6 +158,6 @@
 
     window.saveState = {
         init(h) { hooks = h; },
-        read, commit, commitUnlessStale, rebase, clear, suspend, markChanged, changed, count, projectDirty, isHpcKey, withSaveCheck, refresh, edited, loading,
+        read, commit, commitUnlessStale, rebase, clear, suspend, markChanged, changed, count, projectDirty, isHpcKey, withSaveCheck, refresh, edited, loading, set,
     };
 })();
