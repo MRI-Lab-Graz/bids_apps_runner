@@ -76,17 +76,24 @@ describe('Run App step markup', () => {
             expect(n).toBe(1);
         });
 
-    it('has one step2ApplyBtn in Container & Tools and loads step_apply.js after step_bar.js', () => {
-        expect(html.match(/id="step2ApplyBtn"/g)).toHaveLength(1);
-        expect(html.indexOf('id="step2ApplyBtn"')).toBeLessThan(html.indexOf('end sharedRunSection'));
-        expect(html.indexOf('id="step2ApplyBtn"')).toBeGreaterThan(html.indexOf('id="sharedRunSection"'));
-        expect(html.indexOf('js/step_apply.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
+    it('has one #saveBtn outside the tab panels and loads save_state.js after step_bar.js', () => {
+        expect(html.match(/id="saveBtn"/g)).toHaveLength(1);
+        expect(doc.getElementById('saveBtn').closest('.tab-panel')).toBeNull();
+        expect(html.indexOf('js/save_state.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
+        expect(html).not.toContain('step2ApplyBtn');
+        expect(html).not.toContain('step_apply.js');
     });
 
-    it('handleSaveAndRun success path snapshots step 2 (any successful save is an apply)', () => {
+    it('handleSaveAndRun commits what it sent, keeping the unwritten SLURM edits', () => {
         const fn = html.slice(html.indexOf('async function handleSaveAndRun'));
         const body = fn.slice(0, fn.indexOf('function syncRunnerSubjectFilter'));
-        expect(body).toMatch(/stepApply\.markApplied\(\)[\s\S]*return true;/);
+        expect(body).toMatch(/saveState\.read\('project'\)[\s\S]*fetch\('\/save_config'[\s\S]*saveState\.commit\('project', \w+, \{ keep: saveState\.isHpcKey \}\)[\s\S]*return true;/);
+    });
+
+    it('leaves project dirtiness in project_loader.js to saveState', () => {
+        const loader = fs.readFileSync(path.resolve(__dirname, '../static/js/project_loader.js'), 'utf8');
+        expect(loader).not.toContain('stepApply');
+        expect(loader).not.toContain('setProjectDirty(true)');
     });
 
     const precedes = (a, b) => !!(a.compareDocumentPosition(b) & 4);

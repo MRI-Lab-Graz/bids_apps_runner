@@ -222,7 +222,6 @@ function setNavbarProjectName(name) {
 }
 
 async function applyPipelineEntryToRunnerForm(entry, options = {}) {
-    if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
     if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     const markDirty = !!options.markDirty;
@@ -234,7 +233,7 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     const common = safeEntry.common || {};
     const app = safeEntry.app || {};
 
-    suppressProjectDirtyTracking = true;
+    if (window.saveState) saveState.suspend();   // restore in flight: old snapshot is not valid
     try {
         document.getElementById('bids_folder').value = common.bids_folder || '';
         updateCohortDatasetDisplay(common.bids_folder || '');
@@ -334,8 +333,10 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
             document.getElementById('dynamicOptionsSection').style.display = 'none';
             document.getElementById('optionsContainer').innerHTML = '';
         }
-    } finally {
-        suppressProjectDirtyTracking = false;
+    } catch (e) {
+        // The restore below never starts: take its snapshot here.
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
+        throw e;
     }
 
     await restoreProjectLoadDetails({ app }, common, loadToken);
@@ -344,8 +345,8 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     scheduleRunnerPreflightRefresh();
     scheduleCheckPreflightRefresh();
 
-    if (markDirty) {
-        setProjectDirty(true);
+    if (markDirty && window.saveState) {
+        saveState.markChanged('preset');
     }
 }
 
@@ -447,7 +448,7 @@ function renameActivePipelinePreset() {
     entry.name = cleanName;
     renderPipelinePresetSelector();
     syncCurrentProjectConfigWithPipelines();
-    setProjectDirty(true);
+    if (window.saveState) saveState.markChanged('preset');
     showStatus(`Pipeline preset renamed to: ${cleanName}`);
 }
 
@@ -602,6 +603,7 @@ function applyMachineSettingsToRunnerForm(options = {}) {
     if (!silent) {
         showStatus(`Applied machine defaults (engine: ${resolvedEngine}).`);
     }
+    if (window.saveState) saveState.refresh();
     return true;
 }
 
@@ -1164,7 +1166,6 @@ function _renderDynamicOptionsFromHelpData(
 }
 
 async function applyProjectData(project, projectIdOverride) {
-    if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
     if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     // Load project config into the form
@@ -1208,11 +1209,11 @@ async function applyProjectData(project, projectIdOverride) {
     setTerminalProjectContextMessage(
         `[Loading logs for project: ${project.name || project.id || projectIdOverride || 'project'}]\n`,
     );
-    updateHpcConfigDetails(currentProjectConfig);
-    renderPipelinePresetSelector();
-
-    suppressProjectDirtyTracking = true;
+    if (window.saveState) saveState.clear();   // restore in flight: old snapshot is not valid
     try {
+        updateHpcConfigDetails(currentProjectConfig);
+        renderPipelinePresetSelector();
+
         // Fill form fields
         document.getElementById('bids_folder').value = common.bids_folder || '';
         updateCohortDatasetDisplay(common.bids_folder || '');
@@ -1332,8 +1333,11 @@ async function applyProjectData(project, projectIdOverride) {
         toggleEngineFields();
         applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
         applyVersionedOutputPaths({ source: 'project-load' });
+    } catch (e) {
+        // The restore below never starts: take its snapshot here.
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
+        throw e;
     } finally {
-        suppressProjectDirtyTracking = false;
         setProjectLoadInProgress(false);
     }
 
@@ -1399,7 +1403,7 @@ async function restoreProjectLoadDetails(cfg, common, loadToken) {
         console.warn('Background project restore failed:', e);
     } finally {
         // Every non-stale outcome (scan failure, early return, throw) ends with a fresh snapshot.
-        if (window.stepApply) stepApply.markAppliedUnlessStale(() => isStaleProjectLoad(loadToken));
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
     }
 }
 
@@ -1434,8 +1438,9 @@ async function deleteProject(projectId, projectName = '') {
                 lastProjectSavePath = '';
                 lastSavedPath = '';
                 currentProjectConfig = null;
-                if (window.stepApply) stepApply.clear();
                 setProjectDirty(false);
+                // The form as it stands is the baseline with no project loaded.
+                if (window.saveState) saveState.commit('project', saveState.read('project'));
                 setNavbarProjectName('');
                 renderPipelinePresetSelector();
                 setTerminalProjectContextMessage(
@@ -1585,7 +1590,7 @@ function selectContainer(ref) {
 
 function onContainerAppChange() {
     _renderContainerVersions(document.getElementById('container_app_select').value);
-    document.getElementById('container_select').dispatchEvent(new Event('change'));
+    document.getElementById('container_select').dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 async function scanContainers(loadToken = null, options = {}) {

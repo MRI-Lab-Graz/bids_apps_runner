@@ -579,10 +579,6 @@
                             <div class="form-text">Optional: required for fMRIPrep and QSIPrep when FreeSurfer is used.</div>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <button type="button" id="step2ApplyBtn" class="btn btn-accent" onclick="stepApply.apply(handleSaveAndRun.bind(null, false))" disabled>Apply</button>
-                        <div class="form-text">Saves the project and confirms these choices.</div>
-                    </div>
                     </div>
                 </div><!-- end sharedRunSection -->
 
@@ -1803,6 +1799,11 @@
         </div>
     </div>
 
+    <!-- One Save button, outside the tab panels; sits above .runner-action-bar. -->
+    <div style="position:fixed; right:1rem; bottom:5rem; z-index:1030;">
+        <button type="button" id="saveBtn" class="btn btn-accent shadow" onclick="handleSaveAndRun(false)">Save</button>
+    </div>
+
     </div> <!-- Close container-main -->
 {% endblock %}
 
@@ -1814,7 +1815,7 @@
     <script src="{{ url_for('static', filename='js/readiness_panel.js') }}"></script>
     <script src="{{ url_for('static', filename='js/step_status.js') }}"></script>
     <script src="{{ url_for('static', filename='js/step_bar.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/step_apply.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/save_state.js') }}"></script>
     <!-- Warns this OS user about stale VS Code Remote-SSH server stacks
          lingering on this host (HPC login node footprint hygiene -- see
          CLAUDE.md). Self-contained, no shared state, checked once on page
@@ -1895,7 +1896,6 @@
         let pilotMonitorContext = null;
         var RECENT_PROJECTS_LIMIT = 5;
         let projectDirty = false;
-        var suppressProjectDirtyTracking = false;
         var loadedProjectMeta = null;
         var currentProjectPipelines = {};
         var currentPipelineId = '';
@@ -2352,9 +2352,13 @@
                 }
 
                 populateMachineSettingsForm(data);
+                saveState.commit('machine', saveState.read('machine'));
                 applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
                 applyGuiNodeMode(data.gui_on_node);
                 applyExecutionTarget(data.execution_target);
+                // Without a project this is the form's baseline, unless edits are already waiting.
+                if (!lastProjectId && !saveState.changed('project').size) saveState.commit('project', saveState.read('project'));
+                else saveState.refresh();
                 return true;
             } catch (e) {
                 updateMachineSettingsStatus(`Failed to load machine settings: ${e.message}`, true);
@@ -2664,32 +2668,15 @@
         }
 
         function initializeProjectDirtyTracking() {
-            const trackedSelector = 'input, select, textarea';
-
-            const shouldTrackElement = (el) => {
-                if (!el || !el.matches || !el.matches(trackedSelector)) return false;
-                if (el.closest('#createProjectForm')) return false;
-                if (el.id === 'loadProjectPath' || el.id === 'newProjectName' || el.id === 'newProjectDesc') return false;
-                if (el.closest('#browserModal') || el.closest('#configModal')) return false;
-                if (el.closest('#runnerForm')) return true;
-                if (el.closest('#sharedRunSection')) return true;
-                if (el.closest('#hpcRunPanel')) return true;
-                if (el.closest('#checkTab')) return true;
-
-                return false;
-            };
-
-            const markDirty = (event) => {
-                if (!lastProjectId || suppressProjectDirtyTracking) return;
-                if (shouldTrackElement(event.target)) {
-                    setProjectDirty(true);
-                }
-            };
-
-            document.addEventListener('input', markDirty);
-            document.addEventListener('change', markDirty);
+            // static/js/save_state.js recounts on every input/change itself.
+            saveState.init({
+                hasProject: () => !!lastProjectId,
+                hpcPending: () => !!lastProjectId && !isLocalTarget() && _isHpcDirty(),
+                onProjectDirty: (d) => setProjectDirty(!!lastProjectId && d),
+            });
+            saveState.refresh();
             window.addEventListener('beforeunload', (event) => {
-                if (!hasUnsavedProjectChanges()) return;
+                if (!hasUnsavedProjectChanges() && !saveState.changed('machine').size) return;
                 event.preventDefault();
                 event.returnValue = '';
             });
@@ -3194,6 +3181,7 @@
             const filename = document.getElementById('config_name').value || 'config.json';
             const config_folder = document.getElementById('config_folder').value.trim();
             
+            const values = saveState.read('project');   // what this request sends
             try {
                 // If a project is loaded, save to project. Otherwise save as standalone config.
                 const savePayload = { filename, config, config_folder };
@@ -3230,8 +3218,8 @@
                     if (_noOptsNotice) _noOptsNotice.remove();
                     if (shouldRun) executeNow();
                     else document.getElementById('runApp').style.display = 'inline-block';
-                    if (window.stepApply) stepApply.markApplied();   // any successful save counts as applying
-                    if (window.stepBar) stepBar.refreshClient();
+                    // SLURM edits are not sent by this save, so they stay counted.
+                    saveState.commit('project', values, { keep: saveState.isHpcKey });
                     return true;
                 } else {
                     showStatus(resData.error, true);
@@ -3607,6 +3595,8 @@
             } catch (e) {
                 console.error("loadConfigDetails error:", e);
                 showStatus("Failed to load config details.", true);
+            } finally {
+                saveState.refresh();
             }
         }
 
@@ -4796,7 +4786,7 @@
             if (typeof initStepBar === 'function') {
                 window.stepBar = initStepBar({
                     containerId: 'stepBar',
-                    getClientRunner: () => window.stepApply ? stepApply.withApplyCheck(evaluateRunnerPreflight()) : evaluateRunnerPreflight(),
+                    getClientRunner: () => saveState.withSaveCheck(evaluateRunnerPreflight()),
                     getClientHpc: hpcChecksForTarget(evaluateHpcPreflight),
                     skipSource: isSkippedStepSource,
                     getParams: () => ({ project_id: lastProjectId, pipeline_id: currentPipelineId }),
@@ -5383,6 +5373,7 @@
             }
 
             scheduleHpcPreflightRefresh();
+            saveState.refresh();
         }
 
         // Starting defaults for a SLURM cluster with a "hpc" partition (sized for a
@@ -5618,6 +5609,7 @@
             loadHpcSettingsToForm((currentProjectConfig && currentProjectConfig.hpc) || {});
             logHPC('Settings reset to last saved state');
             scheduleHpcPreflightRefresh();
+            saveState.refresh();
         }
 
         function _requireSavedProjectForHpc(actionLabel) {
