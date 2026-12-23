@@ -534,7 +534,7 @@ function applyMachineSettingsToRunnerForm(options = {}) {
     }
 
     const templateflowEl = document.getElementById('templateflow_dir');
-    if (templateflowEl && defaultTemplateflowDir) {
+    if (templateflowEl && defaultTemplateflowDir && (!fillOnlyEmpty || !(templateflowEl.value || '').trim())) {
         templateflowEl.value = defaultTemplateflowDir;
     }
 

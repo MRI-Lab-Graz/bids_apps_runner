@@ -247,3 +247,20 @@ describe('writes without an event stay counted', () => {
         expect(counted()).toContain('hpc_preset');
     });
 });
+
+describe("a project's own TemplateFlow folder", () => {
+    const fill = (saved, options) => {
+        window.globalMachineSettings = { effective: { default_templateflow_dir: '/machine/tf' } };
+        $('templateflow_dir').value = saved;
+        applyMachineSettingsToRunnerForm(options);
+        return $('templateflow_dir').value;
+    };
+    const restore = { silent: true, fillOnlyEmpty: true };
+
+    it('survives the restore', () => expect(fill('/project/tf', restore)).toBe('/project/tf'));
+    it('is filled when empty', () => expect(fill('', restore)).toBe('/machine/tf'));
+    it('is replaced by the button', () => {
+        saveState.commitUnlessStale(() => false);
+        expect(fill('/project/tf')).toBe('/machine/tf');
+    });
+});
