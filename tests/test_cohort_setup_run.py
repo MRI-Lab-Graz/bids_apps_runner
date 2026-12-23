@@ -295,3 +295,46 @@ def test_failed_switch_back_names_the_branch_left_behind(run_setup, server):
     result = run_setup(["a"])
     assert result.returncode == 1, result.stdout + result.stderr
     assert "left on branch derivatives" in result.stderr
+
+
+def test_failed_run_leaves_tracked_files_under_the_app_path_alone(
+    run_setup, server, base_env
+):
+    run_setup(["a"], "--dry-run")
+    study = server / "a"
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
+
+    git("checkout", "-q", "-b", "derivatives")
+    (study / "derivatives" / "app").mkdir(parents=True)
+    (study / "derivatives" / "app" / "f").write_text("data\n")
+    git("add", "derivatives/app/f")
+    git("commit", "-q", "-m", "plain files")
+    git("checkout", "-q", "master")
+
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+    assert staged(study) == ""
+    assert git_out(study, "show", "derivatives:derivatives/app/f") == "data"
+
+
+def test_unrestorable_gitmodules_keeps_the_saved_copy(
+    run_setup, tmp_path, server, base_env
+):
+    run_setup(["a"], "--dry-run")
+    study = server / "a"
+    (study / ".gitmodules").write_text("# committed\n")
+    for args in (["add", ".gitmodules"], ["commit", "-q", "-m", "gm"]):
+        subprocess.run(["git", "-C", str(study), *args], check=True, env=base_env)
+    (study / ".gitmodules").write_text("# my edit\n")
+    failing_commit(study, "chmod a-w .gitmodules")
+    (tmp_path / "saved").mkdir()
+    base_env["TMPDIR"] = str(tmp_path / "saved")
+
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    (copy,) = (tmp_path / "saved").iterdir()
+    assert copy.read_text() == "# my edit\n"
+    assert str(copy) in result.stderr

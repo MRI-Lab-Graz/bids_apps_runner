@@ -852,8 +852,14 @@ restore() {
         # Undo only what this run did: the two index entries back to HEAD, and
         # .gitmodules as it was (it may hold someone's unstaged edit).
         git update-index --force-remove -- .gitmodules "derivatives/${app_name}"
-        git ls-tree HEAD -- .gitmodules "derivatives/${app_name}" | git update-index --index-info
-        if [[ -n "$saved" ]]; then cp "$saved" .gitmodules; else rm -f .gitmodules; fi
+        # -r: a `tree` entry (app dir tracked as plain files) would corrupt the index.
+        git ls-tree -r HEAD -- .gitmodules "derivatives/${app_name}" | git update-index --index-info
+        if [[ -z "$saved" ]]; then
+            rm -f .gitmodules
+        elif ! cp "$saved" .gitmodules; then
+            echo "Could not restore $PWD/.gitmodules; its previous content is in $saved on this server" >&2
+            saved="" # the only copy of an unstaged edit: keep it
+        fi
     fi
     [[ -z "$saved" ]] || rm -f "$saved"
     git checkout "$default_branch" >/dev/null 2>&1 ||
