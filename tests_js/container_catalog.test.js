@@ -118,6 +118,7 @@ describe('downloadSelectedContainer', () => {
         opt.dataset.local = '0';
         document.getElementById('container_select').add(opt);
         window.showStatus = vi.fn();
+        window.activeProjectLoadToken = 0;
         window.updateFetchHelpBtnVisibility = vi.fn();
         window.scanContainers = vi.fn(async () => true);
         window.fetchAppOptions = vi.fn(async () => {});

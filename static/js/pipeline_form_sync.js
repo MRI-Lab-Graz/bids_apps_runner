@@ -17,9 +17,8 @@
 //
 // Deliberately does NOT abort on missing required fields -- returns them
 // instead (missingRequired, missingReconSpec) so each caller decides: the
-// main Save button blocks the whole save on them (matching prior
-// behavior), but an HPC-only save shouldn't be blocked by an unrelated,
-// still-incomplete app option -- and either way, syncing the in-memory
+// Save & Start Runner refuses on them, but a plain Save shouldn't be blocked
+// by an unrelated, still-incomplete app option -- and either way, syncing the in-memory
 // state to match what's currently on screen is strictly more correct than
 // leaving it stale, even mid-edit.
 //
@@ -271,7 +270,7 @@ function syncActivePipelineFromForm() {
         };
         renderPipelinePresetSelector();
         // The missing link that caused the incident above: without this,
-        // currentProjectConfig (what saveHPCSettings() and anything else
+        // currentProjectConfig (what anything else
         // that clones it actually persists) only ever reflects the DOM
         // when the main Save button's own handler happened to run this
         // same construction inline -- any other save path saw whatever

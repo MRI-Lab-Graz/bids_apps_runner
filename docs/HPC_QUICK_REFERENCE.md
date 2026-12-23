@@ -10,7 +10,7 @@ Job submission is handled from Run App (GUI) or from the CLI.
 1. Load a project in Projects.
 2. Open HPC tab.
 3. Expand Advanced: SLURM Settings.
-4. Edit and Save Settings.
+4. Edit and Save.
 5. Run from Run App.
 
 ## SLURM settings stored in project.json

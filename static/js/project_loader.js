@@ -221,8 +221,16 @@ function setNavbarProjectName(name) {
     }
 }
 
+// A user action must not write fields while a restore is filling the form: the
+// restore's snapshot would show them as saved. For a reply, pass the load token
+// from the click: a load that started since then drops it too.
+function refusedWhileLoading(token = activeProjectLoadToken) {
+    if (token === activeProjectLoadToken && !window.saveState?.loading?.()) return false;
+    showStatus('A project or preset is loading, so this was not applied. Try again when loading has finished.', true);
+    return true;
+}
+
 async function applyPipelineEntryToRunnerForm(entry, options = {}) {
-    if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
     if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     const markDirty = !!options.markDirty;
@@ -234,7 +242,7 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     const common = safeEntry.common || {};
     const app = safeEntry.app || {};
 
-    suppressProjectDirtyTracking = true;
+    if (window.saveState) saveState.suspend();   // restore in flight: old snapshot is not valid
     try {
         document.getElementById('bids_folder').value = common.bids_folder || '';
         updateCohortDatasetDisplay(common.bids_folder || '');
@@ -334,8 +342,10 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
             document.getElementById('dynamicOptionsSection').style.display = 'none';
             document.getElementById('optionsContainer').innerHTML = '';
         }
-    } finally {
-        suppressProjectDirtyTracking = false;
+    } catch (e) {
+        // The restore below never starts: take its snapshot here.
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
+        throw e;
     }
 
     await restoreProjectLoadDetails({ app }, common, loadToken);
@@ -344,8 +354,8 @@ async function applyPipelineEntryToRunnerForm(entry, options = {}) {
     scheduleRunnerPreflightRefresh();
     scheduleCheckPreflightRefresh();
 
-    if (markDirty) {
-        setProjectDirty(true);
+    if (markDirty && window.saveState) {
+        saveState.markChanged('preset');
     }
 }
 
@@ -447,7 +457,7 @@ function renameActivePipelinePreset() {
     entry.name = cleanName;
     renderPipelinePresetSelector();
     syncCurrentProjectConfigWithPipelines();
-    setProjectDirty(true);
+    if (window.saveState) saveState.markChanged('preset');
     showStatus(`Pipeline preset renamed to: ${cleanName}`);
 }
 
@@ -478,6 +488,8 @@ async function deleteActivePipelinePreset() {
 function applyMachineSettingsToRunnerForm(options = {}) {
     const silent = !!options.silent;
     const fillOnlyEmpty = !!options.fillOnlyEmpty;
+    // silent: the restore's own fill. Otherwise it is the button.
+    if (!silent && refusedWhileLoading()) return false;
     const effective = globalMachineSettings && globalMachineSettings.effective;
     if (!effective) {
         if (!silent) showStatus('Load machine settings first.', true);
@@ -602,6 +614,7 @@ function applyMachineSettingsToRunnerForm(options = {}) {
     if (!silent) {
         showStatus(`Applied machine defaults (engine: ${resolvedEngine}).`);
     }
+    if (window.saveState) saveState.refresh();
     return true;
 }
 
@@ -830,14 +843,6 @@ async function loadProjectAndSwitch(projectId) {
     } catch (e) {
         showStatus('Failed to load project: ' + e.message, true);
     }
-}
-
-async function saveCurrentProjectFromProjectsTab() {
-    if (!lastProjectId) {
-        showStatus('Load a project first, then save it.', true);
-        return;
-    }
-    await handleSaveAndRun(false);
 }
 
 function applySavedAppConfig(cfg) {
@@ -1164,7 +1169,6 @@ function _renderDynamicOptionsFromHelpData(
 }
 
 async function applyProjectData(project, projectIdOverride) {
-    if (window.stepApply) stepApply.clear();   // restore in flight: old snapshot is not valid
     if (window.pilotPanel) pilotPanel.paramsChanged();
     if (window.resetCohortStorageIfSwitched) resetCohortStorageIfSwitched();
     // Load project config into the form
@@ -1208,11 +1212,11 @@ async function applyProjectData(project, projectIdOverride) {
     setTerminalProjectContextMessage(
         `[Loading logs for project: ${project.name || project.id || projectIdOverride || 'project'}]\n`,
     );
-    updateHpcConfigDetails(currentProjectConfig);
-    renderPipelinePresetSelector();
-
-    suppressProjectDirtyTracking = true;
+    if (window.saveState) saveState.clear();   // restore in flight: old snapshot is not valid
     try {
+        updateHpcConfigDetails(currentProjectConfig);
+        renderPipelinePresetSelector();
+
         // Fill form fields
         document.getElementById('bids_folder').value = common.bids_folder || '';
         updateCohortDatasetDisplay(common.bids_folder || '');
@@ -1332,8 +1336,11 @@ async function applyProjectData(project, projectIdOverride) {
         toggleEngineFields();
         applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
         applyVersionedOutputPaths({ source: 'project-load' });
+    } catch (e) {
+        // The restore below never starts: take its snapshot here.
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
+        throw e;
     } finally {
-        suppressProjectDirtyTracking = false;
         setProjectLoadInProgress(false);
     }
 
@@ -1399,7 +1406,7 @@ async function restoreProjectLoadDetails(cfg, common, loadToken) {
         console.warn('Background project restore failed:', e);
     } finally {
         // Every non-stale outcome (scan failure, early return, throw) ends with a fresh snapshot.
-        if (window.stepApply) stepApply.markAppliedUnlessStale(() => isStaleProjectLoad(loadToken));
+        if (window.saveState) saveState.commitUnlessStale(() => isStaleProjectLoad(loadToken));
     }
 }
 
@@ -1434,8 +1441,9 @@ async function deleteProject(projectId, projectName = '') {
                 lastProjectSavePath = '';
                 lastSavedPath = '';
                 currentProjectConfig = null;
-                if (window.stepApply) stepApply.clear();
                 setProjectDirty(false);
+                // The form as it stands is the baseline with no project loaded.
+                if (window.saveState) saveState.commit('project', saveState.read('project'));
                 setNavbarProjectName('');
                 renderPipelinePresetSelector();
                 setTerminalProjectContextMessage(
@@ -1585,11 +1593,15 @@ function selectContainer(ref) {
 
 function onContainerAppChange() {
     _renderContainerVersions(document.getElementById('container_app_select').value);
-    document.getElementById('container_select').dispatchEvent(new Event('change'));
+    document.getElementById('container_select').dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 async function scanContainers(loadToken = null, options = {}) {
     const silent = !!options.silent;
+    // No loadToken: a user action, not the restore.
+    const byUser = loadToken === null;
+    const clickToken = byUser ? activeProjectLoadToken : null;
+    if (byUser && refusedWhileLoading()) return false;
     applyVersionedOutputPaths({ source: 'machine-settings' });
     const f = document.getElementById('container_folder').value;
     if (!f) {
@@ -1605,7 +1617,7 @@ async function scanContainers(loadToken = null, options = {}) {
             body: JSON.stringify({ folder: f }),
         });
         const data = await resp.json();
-        if (isStaleProjectLoad(loadToken)) return false;
+        if (byUser ? refusedWhileLoading(clickToken) : isStaleProjectLoad(loadToken)) return false;
         if (data.error) {
             if (!silent) showStatus(data.error, true);
             return false;
@@ -1640,10 +1652,14 @@ async function scanContainers(loadToken = null, options = {}) {
         if (!silent) showStatus('Failed to scan containers.', true);
         scheduleRunnerPreflightRefresh();
         return false;
+    } finally {
+        if (window.saveState) saveState.refresh();
     }
 }
 
 async function fetchDockerRepoTags() {
+    if (refusedWhileLoading()) return;
+    const clickToken = activeProjectLoadToken;
     const repo = document.getElementById('container_docker_repo').value.trim();
     const tagSelect = document.getElementById('container_docker_tag');
 
@@ -1652,7 +1668,9 @@ async function fetchDockerRepoTags() {
         return;
     }
 
-    tagSelect.innerHTML = '<option>Loading...</option>';
+    // value '' so a load that snapshots meanwhile does not record the placeholder.
+    const placeholder = new Option('Loading...', '');
+    tagSelect.replaceChildren(placeholder);
     try {
         const resp = await fetch('/get_docker_tags', {
             method: 'POST',
@@ -1660,6 +1678,10 @@ async function fetchDockerRepoTags() {
             body: JSON.stringify({ repo: repo }),
         });
         const data = await resp.json();
+        if (refusedWhileLoading(clickToken)) {
+            placeholder.remove();
+            return;
+        }
 
         if (data.tags && data.tags.length > 0) {
             tagSelect.innerHTML = '';
@@ -1676,9 +1698,15 @@ async function fetchDockerRepoTags() {
             scheduleRunnerPreflightRefresh();
         }
     } catch (e) {
+        if (refusedWhileLoading(clickToken)) {
+            placeholder.remove();
+            return;
+        }
         showStatus('Failed to fetch Docker tags', true);
         tagSelect.innerHTML = '<option value="latest">latest (fallback)</option>';
         scheduleRunnerPreflightRefresh();
+    } finally {
+        if (window.saveState) saveState.refresh();
     }
 }
 
@@ -1846,6 +1874,8 @@ function containerFetchProgress(logTail) {
 // /fetch_container_status, showing progress on the Download button, and
 // once it is on disk selects it and loads its options.
 async function downloadSelectedContainer() {
+    if (refusedWhileLoading()) return;
+    const clickToken = activeProjectLoadToken;
     const folder = (document.getElementById('container_folder').value || '').trim();
     const name = document.getElementById('container_select').value;
     if (!folder || !name) return;
@@ -1884,7 +1914,9 @@ async function downloadSelectedContainer() {
             setBtn(`${spinner}Downloading ${containerFetchProgress(data.log_tail)}`, true);
         }
         setBtn('Download', false);
+        if (refusedWhileLoading(clickToken)) return;
         await scanContainers(null, { silent: true });
+        if (refusedWhileLoading(clickToken)) return;
         selectContainer(name);
         updateFetchHelpBtnVisibility();
         updateContainerDownloadBtnVisibility();
@@ -1916,6 +1948,9 @@ function _hideStaleOptionsNotice() {
 async function fetchAppOptions(loadToken = null, options = {}) {
     const quietSuccess = !!options.quietSuccess;
     const cachedHelp = options.cachedHelp || null;
+    const byUser = loadToken === null;
+    const clickToken = byUser ? activeProjectLoadToken : null;
+    if (byUser && refusedWhileLoading()) return;
     if (isStaleProjectLoad(loadToken)) return;
     const ref = _getSelectedContainerRef();
     const engine = ref ? ref.engine : document.getElementById('container_engine').value;
@@ -2002,7 +2037,7 @@ async function fetchAppOptions(loadToken = null, options = {}) {
             body: JSON.stringify({ container: container, container_engine: engine }),
         });
         const data = await resp.json();
-        if (isStaleProjectLoad(loadToken)) {
+        if (byUser ? refusedWhileLoading(clickToken) : isStaleProjectLoad(loadToken)) {
             endRunnerOptionsLoad('');
             return;
         }
@@ -2083,6 +2118,7 @@ async function fetchAppOptions(loadToken = null, options = {}) {
         endRunnerOptionsLoad('Could not retrieve container options.', true);
     } finally {
         scheduleRunnerPreflightRefresh();
+        if (window.saveState) saveState.refresh();
     }
 }
 
@@ -2101,5 +2137,6 @@ function handleFreesurferBidsLongitudinalToggle() {
     if (presetSel.value !== 'custom' && Array.from(presetSel.options).some((o) => o.value === targetKey)) {
         presetSel.value = targetKey;
         applyHpcPreset();
+        window.saveState?.edited(presetSel);
     }
 }

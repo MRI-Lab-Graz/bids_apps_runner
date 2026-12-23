@@ -17,7 +17,7 @@
 - Nothing is shown as saved unless it was written.
 - Button text: `Save (N)` when N > 0, `Saved` and disabled at 0. With no project loaded it is never disabled and reads `Save` at 0.
 - "This run" fields never count: `.runner-opt`, `#limit_pipeline_usage`, `#max_usage_percent`, `#autoScroll`, everything with id `pilot_*`, `#pilotGatePanel` contents, `#cohortDryRun`, `#cohortResume`, `#cohortStorageForceUnverified`.
-- Pickers never count: `#active_pipeline_select`, `#container_app_select`, `#remote_dataset_study`, `#remote_dataset_clone_dir`, `#config_name`, `#config_folder`, `#loadProjectPath`, `#createProjectForm`, `#browserModal`, `#configModal`, readonly inputs.
+- Pickers never count: `#active_pipeline_select`, `#container_app_select`, `#remote_dataset_study`, `#remote_dataset_clone_dir`, `#config_name`, `#config_folder`, `#loadProjectPath`, `#createProjectForm`, `#browserModal`, `#configModal`, and the display-only `#cohortDatasetIdDisplay`, `#machine_settings_machine_id`, `#machine_settings_resolved_engine` (`readonly` alone does not exclude: `#bids_folder` and `#output_folder` are persisted).
 - Removed buttons: Save Loaded Project, Save for This Machine, Save Only, Save Settings to Project, step 2 Apply. Kept: Load Config, Discard Changes (SLURM), Apply to Runner Form, Save & Start Runner.
 
 ## Review Focus
@@ -54,7 +54,7 @@
 - Key: element id; else `data-flag`, plus `=value` for `.dynamic-opt-multi`. Elements with neither are ignored.
 - Value: `'1'`/`'0'` for checkbox and radio, else `el.value`.
 - Dynamic fields (no id) at their unset value are left out of `read`: `''`, `'0'`, and for `.dynamic-opt-bool` `'enabled'` if `data-negated="true"` else `'disabled'`.
-- Step 2 ids (from `step_apply.js`): `container_folder`, `container_engine`, `container_app_select`, `container_select`, `container_docker_repo`, `container_docker_tag`, `fs_license_file`. The check is `{id: 'step2_applied', label: 'Container & tools saved', ok: false, blocking: true, failNote: 'Unsaved changes: click Save'}` when any of them is in `changed('project')`.
+- Step 2 ids (from `step_apply.js`): `container_folder`, `container_engine`, `container_select`, `container_docker_repo`, `container_docker_tag`, `fs_license_file`. The check is `{id: 'step2_applied', label: 'Container & tools saved', ok: false, blocking: true, failNote: 'Unsaved changes: click Save'}` when any of them is in `changed('project')`.
 
 - [ ] **Step 1: Write the failing tests** in `tests_js/save_state.test.js`. Fixture: `#saveBtn`, a `#runnerForm` with `#jobs`, `.runner-opt#dry`, `#pilot_subject` and `#optionsContainer`, `#sharedRunSection` with `#container_select`, `#hpcRunPanel` with `#hpc_mem`, `#machine_settings_docker_repo`. `beforeEach` calls `saveState.clear()`, `init` with `hasProject: () => true`, and commits both scopes. Cases and assertions:
   - `counts an edit and uncounts an undo`: change `#jobs` → `count() === 1`, button `Save (1)`, enabled; restore → `0`, `Saved`, disabled.

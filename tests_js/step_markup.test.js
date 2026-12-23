@@ -29,7 +29,9 @@ describe('Run App step markup', () => {
             const n = Number(h.getAttribute('data-step'));
             expect(n).toBeGreaterThanOrEqual(1);
             expect(n).toBeLessThanOrEqual(5);
-            const m = h.textContent.trim().match(/^Step (\d) · (.+?)(\s+Documentation)?$/);
+            const label = h.cloneNode(true);
+            label.querySelectorAll('.scope-tag').forEach((t) => t.remove());
+            const m = label.textContent.trim().match(/^Step (\d) · (.+?)(\s+Documentation)?$/);
             expect(m, h.textContent).not.toBeNull();
             expect(Number(m[1])).toBe(n);
             expect(MAP[m[2].trim()]).toBe(n);
@@ -76,17 +78,44 @@ describe('Run App step markup', () => {
             expect(n).toBe(1);
         });
 
-    it('has one step2ApplyBtn in Container & Tools and loads step_apply.js after step_bar.js', () => {
-        expect(html.match(/id="step2ApplyBtn"/g)).toHaveLength(1);
-        expect(html.indexOf('id="step2ApplyBtn"')).toBeLessThan(html.indexOf('end sharedRunSection'));
-        expect(html.indexOf('id="step2ApplyBtn"')).toBeGreaterThan(html.indexOf('id="sharedRunSection"'));
-        expect(html.indexOf('js/step_apply.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
+    it('has one #saveBtn outside the tab panels and loads save_state.js after step_bar.js', () => {
+        expect(html.match(/id="saveBtn"/g)).toHaveLength(1);
+        expect(doc.getElementById('saveBtn').closest('.tab-panel')).toBeNull();
+        expect(html.indexOf('js/save_state.js')).toBeGreaterThan(html.indexOf('js/step_bar.js'));
+        expect(html).not.toContain('step2ApplyBtn');
+        expect(html).not.toContain('step_apply.js');
     });
 
-    it('handleSaveAndRun success path snapshots step 2 (any successful save is an apply)', () => {
-        const fn = html.slice(html.indexOf('async function handleSaveAndRun'));
-        const body = fn.slice(0, fn.indexOf('function syncRunnerSubjectFilter'));
-        expect(body).toMatch(/stepApply\.markApplied\(\)[\s\S]*return true;/);
+    it('handleSaveAndRun commits what it sent, keeping the unwritten SLURM edits', () => {
+        const js = fs.readFileSync(path.resolve(__dirname, '../static/js/save_actions.js'), 'utf8');
+        const body = js.slice(js.indexOf('async function handleSaveAndRun'));
+        expect(body).toMatch(/saveState\.read\('project'\)[\s\S]*fetch\('\/save_config'[\s\S]*const keep = hpcSettings \? undefined : saveState\.isHpcKey;[\s\S]*saveState\.commit\('project', \w+, \{ keep \}\)[\s\S]*return true;/);
+    });
+
+    it('has one save path: the old buttons are gone', () => {
+        for (const s of ['saveCurrentProjectFromProjectsTab', 'saveHPCSettings', 'hpcSaveBtn', '>Save Only<',
+            'Save for This Machine', 'onclick="saveMachineSettings', 'Click "Save Only"']) {
+            expect(html, s).not.toContain(s);
+        }
+        expect(html.match(/onclick="saveAll\(\)"/g)).toHaveLength(1);
+        expect(html.match(/onclick="handleSaveAndRun\(true\)"/g)).toHaveLength(1);
+        expect(html.indexOf('js/save_actions.js')).toBeGreaterThan(html.indexOf('js/save_state.js'));
+    });
+
+    it('tags each block with what a save covers', () => {
+        const tags = [...doc.querySelectorAll('.scope-tag')].map((t) => t.textContent);
+        expect(new Set(tags)).toEqual(new Set(['machine', 'project', 'this run']));
+    });
+
+    it('keeps the Save button below the dialogs', () => {
+        const z = Number(doc.getElementById('saveBtn').parentElement.style.zIndex);
+        expect(z).toBeLessThan(1000);
+    });
+
+    it('leaves project dirtiness in project_loader.js to saveState', () => {
+        const loader = fs.readFileSync(path.resolve(__dirname, '../static/js/project_loader.js'), 'utf8');
+        expect(loader).not.toContain('stepApply');
+        expect(loader).not.toContain('setProjectDirty(true)');
     });
 
     const precedes = (a, b) => !!(a.compareDocumentPosition(b) & 4);
@@ -98,7 +127,7 @@ describe('Run App step markup', () => {
         order.slice(1).forEach((el, i) => expect(precedes(order[i], el), el.outerHTML).toBe(true));
     });
     it('keeps the SLURM settings ids and opens the cohort card', () => {
-        for (const id of ['hpc_partition', 'hpc_time', 'hpc_mem', 'hpc_cpus', 'hpcSaveBtn']) expect(q('#' + id)).not.toBeNull();
+        for (const id of ['hpc_partition', 'hpc_time', 'hpc_mem', 'hpc_cpus']) expect(q('#' + id)).not.toBeNull();
         expect(q('#cohortPanelBody').getAttribute('style') || '').not.toContain('display:none');
     });
     it('has no section header that can fold the HPC flow', () => {
@@ -121,10 +150,11 @@ describe('Run App step markup', () => {
         expect(header.parentElement.children).toHaveLength(1);
         expect(html).not.toContain("#localRunPanel .main-accordion-header");
     });
-    it('keeps #statusAlert outside both run panels', () => {
+    it('shows #statusAlert next to #saveBtn, on every tab', () => {
         const alert = q('#statusAlert');
-        expect(alert.closest('#localRunPanel, #hpcRunPanel')).toBeNull();
-        expect(precedes(alert, q('#runModeChooser'))).toBe(true);
+        expect(alert.closest('.tab-panel')).toBeNull();
+        expect(alert.parentElement).toBe(q('#saveBtn').parentElement);
+        expect(precedes(alert, q('#saveBtn'))).toBe(true);   // grows upward, not over the button
     });
     it('wires the execution target into the step bar and cohort readiness', () => {
         for (const s of ['getClientHpc: hpcChecksForTarget(evaluateHpcPreflight)',

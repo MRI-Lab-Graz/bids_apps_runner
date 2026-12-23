@@ -46,6 +46,11 @@ function loadHpcSettingsToForm(hpc) {
 
 function getHpcSettingsFromForm(options = {}) {
     const silent = !!options.silent;
+    const refuse = (message) => {
+        if (!silent) logHPC(message, true);
+        options.onError?.(message);
+        return null;
+    };
     const modules = document.getElementById('hpc_modules').value
         .split('\n')
         .map(m => m.trim())
@@ -59,45 +64,37 @@ function getHpcSettingsFromForm(options = {}) {
 
     const envResult = _parseHpcEnvironmentInput(document.getElementById('hpc_environment').value || '');
     if (!envResult.ok) {
-        if (!silent) logHPC(envResult.error, true);
-        return null;
+        return refuse(envResult.error);
     }
 
     if (!partition) {
-        if (!silent) logHPC('Partition is required.', true);
-        return null;
+        return refuse('Partition is required.');
     }
     if (!timeVal || !_validateHpcTimeFormat(timeVal)) {
-        if (!silent) logHPC('Time must be HH:MM:SS or D-HH:MM:SS.', true);
-        return null;
+        return refuse('Time must be HH:MM:SS or D-HH:MM:SS.');
     }
     if (!memVal || !_validateHpcMemFormat(memVal)) {
-        if (!silent) logHPC('Memory format is invalid. Example: 32G.', true);
-        return null;
+        return refuse('Memory format is invalid. Example: 32G.');
     }
     if (!Number.isInteger(cpus) || cpus < 1) {
-        if (!silent) logHPC('CPUs must be an integer >= 1.', true);
-        return null;
+        return refuse('CPUs must be an integer >= 1.');
     }
 
     const maxConcurrentRaw = (document.getElementById('cohort_max_concurrent').value || '').trim();
     const maxConcurrent = parseInt(maxConcurrentRaw, 10);
     if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1) {
-        if (!silent) logHPC('Max concurrent jobs must be an integer >= 1.', true);
-        return null;
+        return refuse('Max concurrent jobs must be an integer >= 1.');
     }
 
     const batchSizeRaw = (document.getElementById('cohort_batch_size').value || '').trim();
     const batchSize = parseInt(batchSizeRaw, 10);
     if (!Number.isInteger(batchSize) || batchSize < 0) {
-        if (!silent) logHPC('Batch size must be an integer >= 0 (0 disables batching).', true);
-        return null;
+        return refuse('Batch size must be an integer >= 0 (0 disables batching).');
     }
 
     const notifyEmail = (document.getElementById('hpc_notify_email').value || '').trim();
     if (notifyEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notifyEmail)) {
-        if (!silent) logHPC('Notify email is not a valid email address.', true);
-        return null;
+        return refuse('Notify email is not a valid email address.');
     }
 
     return {

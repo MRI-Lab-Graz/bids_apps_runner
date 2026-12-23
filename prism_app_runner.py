@@ -290,7 +290,7 @@ def _request_auth_token() -> str:
     return ""
 
 
-def _find_available_port(host, start_port=5000, max_tries=50):
+def _find_available_port(host, start_port=5055, max_tries=50):
     bind_host = str(host or "127.0.0.1").strip() or "127.0.0.1"
     family = (
         socket.AF_INET6
