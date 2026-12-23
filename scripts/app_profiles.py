@@ -98,6 +98,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     "fmriprep": {
         "mem_unit": "mb",
         "display_name": "fMRIPrep",
+        "skip_validation_flag": "--skip-bids-validation",
         "docs_url": "https://fmriprep.org/",
         "container_match_names": ["fmriprep"],
         "input_datatypes": ["anat"],
@@ -113,6 +114,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     "qsiprep": {
         "mem_unit": "mb",
         "display_name": "QSIPrep",
+        "skip_validation_flag": "--skip-bids-validation",
         "docs_url": "https://qsiprep.readthedocs.io/",
         "container_match_names": ["qsiprep"],
         "supports_nipreps_resource_flags": True,
@@ -255,6 +257,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     },
     "freesurfer_bids": {
         "display_name": "FreeSurfer (BIDS, longitudinal-aware)",
+        "skip_validation_flag": "--skip_bids_validator",
         "docs_url": "https://github.com/karl-koschutnig/freesurfer/tree/fs8.2",
         # Unlike "fastsurfer_bids" below, this doesn't need to be empty --
         # resolve_app_name() prefers the longest matching app_key across all

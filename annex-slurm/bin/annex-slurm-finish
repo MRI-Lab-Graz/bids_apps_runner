@@ -73,7 +73,33 @@ trap 'rm -f "$tmpidx" "$objfile"' EXIT
 #    known key without needing setkey to ever finish cleanly.
 keys=(); annexed=()
 index_lock=$(git rev-parse --git-path index.lock)
-for p in "${paths[@]}"; do
+# Bulk (default): one `git annex add` for the whole chunk instead of several
+# processes per file (0.82 vs 0.026 s/file, study 144, 2026-12-21). A damaged
+# repo (keys-DB drift, where `add` hangs) is marked with .annex-slurm-managed,
+# or forced with ANNEX_SLURM_BULK=0, and takes the per-file loop.
+bulk=1
+[[ "${ANNEX_SLURM_BULK:-1}" != 0 && ! -f "$(git rev-parse --show-toplevel)/.annex-slurm-managed" ]] || bulk=""
+per_file=("${paths[@]}")
+if [[ -n "$bulk" ]]; then
+    per_file=()
+    for p in "${paths[@]}"; do
+        [[ -L "$p" && "$(readlink -- "$p")" != *.git/annex/objects/* ]] || annexed+=("$p")
+    done
+    if (( ${#annexed[@]} )); then
+        # --force-large/dotfiles: everything listed is annexed, as below,
+        # whatever .gitattributes would put into plain git.
+        git -c annex.dotfiles=true -c annex.addunlocked=false annex add "-J${ANNEX_SLURM_JOBS:-4}" \
+            --force-large --no-check-gitignore -- "${annexed[@]}" >/dev/null
+        links=$(readlink -- "${annexed[@]}") \
+            || { echo "annex-slurm-finish: git annex add left a regular file" >&2; exit 1; }
+        while IFS= read -r link; do
+            [[ "$link" == *.git/annex/objects/* ]] \
+                || { echo "annex-slurm-finish: not an annex link after add: $link" >&2; exit 1; }
+            keys+=("${link##*/}")
+        done <<< "$links"
+    fi
+fi
+for p in ${per_file[@]+"${per_file[@]}"}; do
     # A plain symlink (recon-all's surf/lh.pial -> lh.pial.T1) is not annexed
     # content: it is committed as the link itself (the staging step below
     # already hashes readlink), with no key, rsync or location log. Calling
@@ -122,7 +148,17 @@ GIT_INDEX_FILE="$tmpidx" git read-tree "$(git rev-parse HEAD^{tree})"
 # symlink object, so hash its target and stage mode 120000 directly --
 # update-index cannot silently do nothing.
 blobs=()
-for p in "${paths[@]}"; do
+if [[ -n "$bulk" ]]; then
+    printf '%s\0' "${paths[@]}" | GIT_INDEX_FILE="$tmpidx" git update-index --add -z --stdin
+    # The blob each link must have, computed independently of git (one process).
+    mapfile -t blobs < <(python3 -c '
+import hashlib, os, sys
+for p in sys.argv[1:]:
+    t = os.fsencode(os.readlink(p))
+    print(hashlib.sha1(b"blob %d\0" % len(t) + t).hexdigest())
+' "${paths[@]}")
+fi
+[[ -n "$bulk" ]] || for p in "${paths[@]}"; do
     # $(...) strips the newline readlink adds: a symlink blob is exactly the
     # target with no trailing newline, or the blob hash comes out wrong.
     blob=$(printf '%s' "$(readlink -- "$p")" | git hash-object -w --stdin)
@@ -154,9 +190,7 @@ commit=$(git commit-tree "$tree" -p HEAD -m "$message")
 # after being validated only against 134's uniformly-2-level-deep layout).
 repo_root=$(git rev-parse --show-toplevel)
 # ${arr[@]+...}: empty when every path was a plain symlink (set -u safe).
-for p in ${annexed[@]+"${annexed[@]}"}; do
-    realpath --relative-to="$repo_root" "$(readlink -f -- "$p")"
-done > "$objfile"
+(( ${#annexed[@]} == 0 )) || realpath --relative-to="$repo_root" -- "${annexed[@]}" > "$objfile"
 rsync -aR --files-from="$objfile" . "$rsync_dest"
 verified=$(mktemp); trap 'rm -f "$tmpidx" "$objfile" "$verified"' EXIT
 verify_remote < "$objfile" > "$verified" || { echo "VERIFY FAILED: could not read the remote objects" >&2; exit 1; }
@@ -173,7 +207,7 @@ while IFS=$'\t' read -r remote_size remote_hash obj; do
     # hash to the key -- the check `git annex copy` would have done.
     # MD5E matters: `datalad create` datasets (every dataset on the server) use
     # annex.backend=MD5E. Other backends fall back to size-only, loudly.
-    key=$(basename "$obj")
+    key=${obj##*/}
     case "$key" in
         SHA256E-*|SHA256-*) algo=sha256 ;;
         MD5E-*|MD5-*)       algo=md5 ;;

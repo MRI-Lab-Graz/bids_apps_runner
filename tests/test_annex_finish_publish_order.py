@@ -20,7 +20,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def finish(clone, env=ENV):
+PER_FILE = {**ENV, "ANNEX_SLURM_BULK": "0"}  # these pin the damaged-repo path
+
+
+def finish(clone, env=PER_FILE):
     return subprocess.run(["bash", str(FINISH), "-m", "m", "a.txt"], cwd=clone, env=env,
                           capture_output=True, text=True)
 
@@ -38,7 +41,7 @@ def test_failed_content_copy_publishes_nothing_and_leaves_it_to_a_rerun(tmp_path
     (stub / "rsync").chmod(0o755)
     before = head(origin), head(clone)
 
-    r = finish(clone, {**ENV, "PATH": f"{stub}:{ENV['PATH']}"})
+    r = finish(clone, {**PER_FILE, "PATH": f"{stub}:{ENV['PATH']}"})
 
     assert r.returncode != 0
     assert (head(origin), head(clone)) == before  # not committed, so a re-run picks it up
@@ -84,7 +87,7 @@ def test_lock_left_by_a_killed_setkey_is_removed(tmp_path):
     (stub / "timeout").write_text('#!/bin/sh\nshift 2\n"$@"\n: > .git/index.lock\nexit 137\n')
     (stub / "timeout").chmod(0o755)
 
-    r = finish(clone, {**ENV, "PATH": f"{stub}:{ENV['PATH']}"})
+    r = finish(clone, {**PER_FILE, "PATH": f"{stub}:{ENV['PATH']}"})
 
     assert r.returncode == 0, r.stderr
     assert not (clone / ".git" / "index.lock").exists()
@@ -102,6 +105,6 @@ def test_a_lock_that_was_there_before_setkey_is_not_removed(tmp_path):
     (stub / "timeout").write_text('#!/bin/sh\nshift 2\n"$@"\nexit 137\n')
     (stub / "timeout").chmod(0o755)
 
-    finish(clone, {**ENV, "PATH": f"{stub}:{ENV['PATH']}"})
+    finish(clone, {**PER_FILE, "PATH": f"{stub}:{ENV['PATH']}"})
 
     assert lock.exists()

@@ -242,6 +242,62 @@ config key) snapshot every array/finish pair with `scripts/job_record.py` into
 `# >>> continue >>>` block is cut from the record, so keep anything that starts
 new work inside those markers. Subregion jobs are reported, not recorded.
 
+## Study-agnostic by design: learn from a dataset, do not tailor to it
+
+Every function must work for any study. When one dataset breaks something,
+fix the *class* of problem: detect the condition (or make it a machine/cluster
+setting) and test it, never encode a study id, its paths, its sizes or its
+damage into general code. A per-study config holds study facts only (paths,
+app, options), not workarounds. A one-off repair script is deleted once used.
+
+Study 134 (a damaged git-annex repo: keys-DB drift, ~95k unlocked files)
+shaped much of the tooling. Healthy repos pay for that. To revisit:
+
+- **Annexing is bulk by default** (2026-12-21; per-file cost 0.82 s/file
+  against 0.026, study 144). A damaged repo takes the per-file path: mark it
+  `.annex-slurm-managed`, or set `datalad.bulk_add: false`. Study 134 needs
+  one of the two. Still manual -- detecting damage is the open part.
+- **"Never `git status`/`add`/`diff`"** (this file, the Bash hook, finish
+  templates, `lib_clone_check.sh`): right for a drifted or heavily unlocked
+  repo, applied to all. Define one repo-health check and branch on it. The
+  login-node rule itself stays.
+- **One-off 134 scripts** with hardcoded paths: `recover_subregions_134.sh`,
+  `push_subregion_recovery.sh`, `commit_staged_subregions.sh`,
+  `audit_subregion_commits.sh`, `relock_unlocked_annex.sh`. Delete once 134
+  is confirmed repaired, or generalise.
+- **Walltime defaults** (`app_profiles.py`, 60 h for FreeSurfer) come from
+  134's 2-session subjects. Scale with the number of sessions.
+- **Is 134 itself still damaged?** A fresh clone of its derivatives would
+  remove the reason for most of the above.
+
+Same pattern, seen on study 144 and still to generalise:
+
+- Cluster facts (`datalad.remote_bin`, `hpc.exclude_nodes`) live in the
+  gitignored `configs/cluster.json`; a study config only overrides them.
+- The generator adds the app's validator-skip flag (`skip_validation_flag`
+  in `app_profiles.py`) whenever the output dataset is inside the BIDS root.
+- Setup steps must fail closed: a failed create once let later steps write
+  into the shared study repo.
+
+## Housekeeping: get in, get out, nobody gets hurt
+
+The HPC is for analysis, not storage. `/cl_tmp` is shared and was 94% full on
+2026-12-22 (415 of 444 TB). Once a result is on the datalad server and
+verified there, delete our copy here; the server is the home of the data.
+
+- **Per-task scratch** (`WORK_DIR`) is removed at the end of every task,
+  including on failure (the error trap does it too). Keep it that way.
+- **Order matters:** delete only after the content-verified push (the finish
+  job's `OK: ... content-verified on origin` line), never before.
+- **Temp files go first**: work dirs, `.slurm_logs` once committed, quarantine
+  or `.mriqc-bak`-style leftovers, one-off rerun scripts. Raw input clones
+  and derivative clones follow once the study is done and pushed.
+- **Never leave a copy "just in case"** on scratch. If the push is verified,
+  the copy is a liability, not a backup.
+- Not yet automated: removal of the output clone and the raw-input clone
+  after a verified finish, and a free-space check before submitting a big
+  array (refuse loudly when scratch is nearly full). Do these when touched.
+
 ## Chip away at the monoliths
 
 `templates/index.html` (~7100 lines, most of it one inline `<script>` block)
