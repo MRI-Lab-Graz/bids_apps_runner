@@ -145,7 +145,7 @@ commit_group() {
     local i
     for (( i = 0; i < ${#files[@]}; i += CHUNK )); do
         storage_guard "$DATASET_DIR" || return 1
-        "$FINISH_TOOL" -m "${MESSAGE}: ${label}" "${files[@]:i:CHUNK}" || {
+        run_guarded "$DATASET_DIR" "$FINISH_TOOL" -m "${MESSAGE}: ${label}" "${files[@]:i:CHUNK}" || {
             warn "${label}: annex-slurm-finish failed (chunk starting at file $((i + 1)))"
             return 1
         }

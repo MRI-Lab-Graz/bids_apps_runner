@@ -8,6 +8,7 @@ hammering a sick filesystem.
 """
 
 import os
+import time
 import subprocess
 from pathlib import Path
 
@@ -70,3 +71,62 @@ def test_the_finish_script_stops_without_touching_anything_when_storage_stays_sl
     assert proc.returncode != 0
     assert calls == []
     assert (ds / "sub-01" / "a").is_file() and not (ds / "sub-01" / "a").is_symlink()
+
+
+# ── in-chunk probing: run_guarded CMD... ────────────────────────────────────
+
+
+def _run_guarded(ds, tool, env):
+    return subprocess.Popen(
+        ["bash", "-c", f'source "{LIB}"; run_guarded "$@"', "_", str(ds), "bash", "-c", tool],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "ANNEX_STORAGE_SAMPLE": "1", "ANNEX_STORAGE_PAUSE": "1", **env},
+    )
+
+
+def test_run_guarded_probes_while_the_work_runs_and_keeps_its_exit_code(ds):
+    p = _run_guarded(ds, "sleep 3.5; exit 7", {})
+    out, _ = p.communicate(timeout=30)
+    assert p.returncode == 7
+    assert out.count("storage probe:") >= 2
+
+
+def test_run_guarded_freezes_the_work_while_storage_is_slow_and_resumes(ds, tmp_path):
+    flag, count = tmp_path / "slow", tmp_path / "count"
+    tool = f'for i in $(seq 1 60); do echo $i > {count}; sleep 0.2; done'
+    env = {"ANNEX_STORAGE_MAX_MS": "100", "ANNEX_STORAGE_WAIT_MAX": "60",
+           "ANNEX_STORAGE_PROBE_CMD": f'[ ! -e {flag} ] || sleep 0.3'}
+    p = _run_guarded(ds, tool, env)
+    time.sleep(1.5)
+    flag.touch()
+    time.sleep(3)  # the next probe sees the slowdown and freezes the tool
+    frozen = count.read_text()
+    time.sleep(2)
+    assert count.read_text() == frozen
+    flag.unlink()
+    out, _ = p.communicate(timeout=60)
+    assert p.returncode == 0
+    assert "pausing" in out and "resuming" in out
+
+
+def test_run_guarded_stops_the_work_when_storage_never_recovers(ds, tmp_path):
+    pidfile = tmp_path / "pid"
+    tool = f'echo $$ > {pidfile}; sleep 60'
+    env = {"ANNEX_STORAGE_MAX_MS": "100", "ANNEX_STORAGE_WAIT_MAX": "2",
+           "ANNEX_STORAGE_PROBE_CMD": "sleep 0.3"}
+    p = _run_guarded(ds, tool, env)
+    out, err = p.communicate(timeout=60)
+    assert p.returncode == 1
+    assert "giving up" in err
+    time.sleep(0.5)
+    assert subprocess.run(["kill", "-0", pidfile.read_text().strip()], capture_output=True).returncode != 0
+
+
+def test_the_finish_script_also_probes_while_a_chunk_is_running(run, ds, tmp_path):  # noqa: F811
+    _touch(ds, "sub-01/a")
+    slow = tmp_path / "slow-finish"
+    slow.write_text(STUB.replace('echo "$*" >> "$CALLS"', 'echo "$*" >> "$CALLS"; sleep 3.5'))
+    slow.chmod(0o755)
+    proc, calls = run(env={"ANNEX_SLURM_FINISH": str(slow), "ANNEX_STORAGE_SAMPLE": "1"})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.count("storage probe:") >= 3  # one before the chunk, more during it

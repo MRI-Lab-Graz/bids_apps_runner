@@ -153,6 +153,37 @@ for root in "${SCRATCH_ROOTS[@]}"; do
                   -mtime "+${MIN_AGE_DAYS}" 2>/dev/null)
 done
 
+# ── Known leftovers that are not per-task dirs (2026-12-23) ──
+# Only these exact shapes, older than the same threshold:
+#   <root>/<name>/.bids_db-*   pybids databases a task left in its work dir
+#   <root>/apptainer_build_*   apptainer build sandboxes (their directories are
+#                              read-only, so they are made writable first)
+# The now-empty <root>/<name> goes too. A cache (apptainer_cache) is not a
+# leftover and is never touched.
+reap() {
+    local dir="$1" size
+    size=$(du -sb "$dir" 2>/dev/null | cut -f1); size=${size:-0}
+    total_candidates=$((total_candidates + 1)); total_bytes=$((total_bytes + size))
+    if $LIVE; then
+        log "DELETE ${dir} ($((size / 1024 / 1024))MB)"
+        chmod -R u+w -- "$dir" 2>/dev/null
+        rm -rf -- "$dir"
+        deleted=$((deleted + 1))
+        [[ "$(dirname "$dir")" == "$root" ]] || rmdir -- "$(dirname "$dir")" 2>/dev/null || true
+    else
+        log "[dry-run] would delete ${dir} ($((size / 1024 / 1024))MB)"
+    fi
+}
+for root in "${SCRATCH_ROOTS[@]}"; do
+    [[ -d "$root" ]] || continue
+    while IFS= read -r dir; do
+        [[ -n "$dir" ]] && reap "$dir"
+    done < <(
+        find "$root" -mindepth 2 -maxdepth 2 -type d -name '.bids_db-*' -mtime "+${MIN_AGE_DAYS}" 2>/dev/null
+        find "$root" -mindepth 1 -maxdepth 1 -type d -name 'apptainer_build_*' -mtime "+${MIN_AGE_DAYS}" 2>/dev/null
+    )
+done
+
 total_mb=$((total_bytes / 1024 / 1024))
 if $LIVE; then
     summary="Deleted ${deleted} orphaned scratch dir(s), reclaimed ~${total_mb}MB."
