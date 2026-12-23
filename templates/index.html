@@ -322,11 +322,6 @@
                                     onclick="loadRecentProjects(true)" style="display:none;">
                                 Show all projects
                             </button>
-                            <div class="mt-3 d-flex gap-2">
-                                <button type="button" class="btn btn-outline-success" onclick="saveCurrentProjectFromProjectsTab()">
-                                    <i class="fas fa-save me-1"></i>Save Loaded Project
-                                </button>
-                            </div>
                             <div class="mt-3">
                                 <label class="form-label">Load Project from File</label>
                                 <div class="input-group">
@@ -355,7 +350,7 @@
 
                     <div class="border-top pt-3">
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <h5 class="mb-0">Machine Settings</h5>
+                            <h5 class="mb-0">Machine Settings <span class="badge text-bg-light scope-tag">machine</span></h5>
                             <button type="button" id="machineSettingsToggleBtn" class="btn btn-sm btn-outline-secondary" onclick="toggleMachineSettingsBlock()">
                                 Show
                             </button>
@@ -449,9 +444,6 @@
                         </div>
 
                         <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-primary" onclick="saveMachineSettings()">
-                                <i class="fas fa-save me-1"></i>Save for This Machine
-                            </button>
                             <button type="button" class="btn btn-outline-primary" onclick="applyMachineSettingsToRunnerForm()">
                                 <i class="fas fa-magic me-1"></i>Apply to Runner Form
                             </button>
@@ -479,7 +471,7 @@
                 <div id="runnerPipelineSection" class="alert alert-secondary py-2 px-3 small mb-3" style="display:none;">
                     <div class="d-flex flex-wrap align-items-end gap-2">
                         <div class="flex-grow-1" style="min-width: 220px;">
-                            <label class="form-label mb-1" for="active_pipeline_select">Pipeline Preset</label>
+                            <label class="form-label mb-1" for="active_pipeline_select">Pipeline Preset <span class="badge text-bg-light scope-tag">project</span></label>
                             <select id="active_pipeline_select" class="form-select form-select-sm" onchange="switchActivePipelineFromRunner()"></select>
                         </div>
                         <div style="min-width: 140px; width: 160px;">
@@ -502,7 +494,7 @@
                      SHARED: Container & Tools  (always visible)
                 ═══════════════════════════════════════════════════════════ -->
                 <div id="sharedRunSection">
-                    <div class="section-header" data-step="2">Step 2 · Container &amp; Tools</div>
+                    <div class="section-header" data-step="2">Step 2 · Container &amp; Tools <span class="badge text-bg-light scope-tag">project</span></div>
                     <div class="row align-items-end">
                         <div class="col-md-12 mb-4">
                             <div class="card bg-light border-0 shadow-none">
@@ -585,9 +577,8 @@
                 <form id="runnerForm">
                     <div class="d-flex gap-2 mb-4">
                         <button class="btn btn-outline-primary" type="button" onclick="loadExistingConfig()"><i class="fas fa-folder-open me-2"></i>Load Config</button>
-                        <button class="btn btn-outline-success" type="button" onclick="handleSaveAndRun(false)"><i class="fas fa-save me-2"></i>Save Only</button>
                     </div>
-                    <div class="section-header" data-step="2">Step 2 · Data Locations</div>
+                    <div class="section-header" data-step="2">Step 2 · Data Locations <span class="badge text-bg-light scope-tag">project</span></div>
 
                     <label class="form-label fw-semibold mb-1">BIDS Dataset Source</label>
                     <div class="d-flex gap-0 mb-3 bids-source-toggle-bar" role="group" aria-label="BIDS data source">
@@ -1099,7 +1090,7 @@
                     </div>
                 </div>
 
-                <div class="section-header" data-step="4">Step 4 · Runner Overrides</div>
+                <div class="section-header" data-step="4">Step 4 · Runner Overrides <span class="badge text-bg-light scope-tag">this run</span></div>
                 <div class="row">
                     <div class="col-md-3 mb-4">
                         <label class="form-label">Log Level</label>
@@ -1171,7 +1162,7 @@
                     </div>
                 </div>
 
-                <div class="section-header" data-step="4">Step 4 · Resource Controls</div>
+                <div class="section-header" data-step="4">Step 4 · Resource Controls <span class="badge text-bg-light scope-tag">this run</span></div>
                 <div class="row">
                     <div class="col-md-6 mb-4">
                         <div class="card bg-light border-0 shadow-none">
@@ -1311,7 +1302,7 @@
                     <div id="hpcConfigEditor" style="display:none;">
                         <div class="card border-primary mb-3">
                             <div class="card-header bg-primary bg-opacity-10 border-primary">
-                                <i class="fas fa-microchip me-2"></i><strong>SLURM Job Settings</strong>
+                                <i class="fas fa-microchip me-2"></i><strong>SLURM Job Settings</strong> <span class="badge text-bg-light scope-tag">project</span>
                             </div>
                             <div class="card-body" id="hpcConfigEditorBody">
                                 <div class="row mb-3">
@@ -1331,9 +1322,6 @@
                                 </div>
 
                                 <div class="d-flex gap-2 mb-4">
-                                    <button class="btn btn-primary" id="hpcSaveBtn" onclick="saveHPCSettings()">
-                                        <i class="fas fa-save me-2"></i>Save Settings to Project
-                                    </button>
                                     <button class="btn btn-outline-secondary" id="hpcDiscardBtn" onclick="resetHPCSettings()">
                                         <i class="fas fa-undo me-2"></i>Discard Changes
                                     </button>
@@ -1484,6 +1472,7 @@
                                     <input class="form-check-input" type="checkbox" id="cohortResume">
                                     <label class="form-check-label" for="cohortResume">Resume (skip existing)</label>
                                 </div>
+                                <span class="badge text-bg-light scope-tag">this run</span>
                             </div>
 
                             <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="previewCohortConfig()">
@@ -1508,7 +1497,7 @@
                                 </button>
                             </div>
 
-                            <h6 class="fw-bold border-bottom pb-1 mt-3">Pilot <span class="badge" data-substep="pilot"></span></h6>
+                            <h6 class="fw-bold border-bottom pb-1 mt-3">Pilot <span class="badge" data-substep="pilot"></span> <span class="badge text-bg-light scope-tag">this run</span></h6>
                             <div id="pilotGatePanel" class="mb-3"></div>
 
 
@@ -1800,8 +1789,8 @@
     </div>
 
     <!-- One Save button, outside the tab panels; sits above .runner-action-bar. -->
-    <div style="position:fixed; right:1rem; bottom:5rem; z-index:1030;">
-        <button type="button" id="saveBtn" class="btn btn-accent shadow" onclick="handleSaveAndRun(false)">Save</button>
+    <div style="position:fixed; right:1rem; bottom:5rem; z-index:999;">
+        <button type="button" id="saveBtn" class="btn btn-accent shadow" onclick="saveAll()">Save</button>
     </div>
 
     </div> <!-- Close container-main -->
@@ -1835,7 +1824,7 @@
     <script src="{{ url_for('static', filename='js/subregion_segmentation.js') }}"></script>
     <!-- Shared "read Execution Parameters form -> {common, app}, sync into
          currentProjectPipelines/currentProjectConfig" logic, used by BOTH
-         the main Save button and Save HPC Settings -- extracted so the two
+         Save and Save & Start Runner -- extracted so that
          save paths can never again diverge (see the module's own header
          comment for the incident that caused this). Same shared-state
          pattern as project_loader.js/cohort_panel.js above. -->
@@ -1855,6 +1844,8 @@
          cohort_panel.js's updateCohortDatasetDisplay(). See its own header
          comment. -->
     <script src="{{ url_for('static', filename='js/hpc_settings.js') }}"></script>
+    <!-- The one Save button: project and machine settings saves. -->
+    <script src="{{ url_for('static', filename='js/save_actions.js') }}"></script>
     <!-- BIDS Dataset Source toggle (Local Folder vs Remote (SSH)) -- same
          pattern as project_loader.js above: reads/writes shared `var`-declared
          state (_bidsSourceMode, _remoteStudiesLoaded) from the inline script
@@ -2351,61 +2342,20 @@
                     return false;
                 }
 
+                // Before the page fills anything itself: are edits already waiting?
+                const pristine = !saveState.changed('project').size;
                 populateMachineSettingsForm(data);
                 saveState.commit('machine', saveState.read('machine'));
                 applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
                 applyGuiNodeMode(data.gui_on_node);
                 applyExecutionTarget(data.execution_target);
                 // Without a project this is the form's baseline, unless edits are already waiting.
-                if (!lastProjectId && !saveState.changed('project').size) saveState.commit('project', saveState.read('project'));
+                if (!lastProjectId && pristine) saveState.commit('project', saveState.read('project'));
                 else saveState.refresh();
                 return true;
             } catch (e) {
                 updateMachineSettingsStatus(`Failed to load machine settings: ${e.message}`, true);
                 return false;
-            }
-        }
-
-        function getMachineSettingsPayloadFromForm() {
-            return {
-                preferred_container_engine: document.getElementById('machine_settings_preferred_engine').value,
-                allow_apptainer: document.getElementById('machine_settings_allow_apptainer').checked,
-                allow_docker: document.getElementById('machine_settings_allow_docker').checked,
-                default_apptainer_folder: (document.getElementById('machine_settings_apptainer_folder').value || '').trim(),
-                default_apptainer_container: (document.getElementById('machine_settings_apptainer_container').value || '').trim(),
-                default_tmp_folder: (document.getElementById('machine_settings_default_tmp_folder').value || '').trim(),
-                default_templateflow_dir: (document.getElementById('machine_settings_default_templateflow_dir').value || '').trim(),
-                default_docker_repo: (document.getElementById('machine_settings_docker_repo').value || '').trim(),
-                default_docker_tag: (document.getElementById('machine_settings_docker_tag').value || 'latest').trim() || 'latest',
-                default_jobs: parseInt(document.getElementById('machine_settings_default_jobs').value, 10) || 1,
-            };
-        }
-
-        async function saveMachineSettings() {
-            const settings = getMachineSettingsPayloadFromForm();
-            try {
-                const resp = await fetch('/global_settings', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ scope: 'machine', settings })
-                });
-                const data = await resp.json();
-
-                if (!resp.ok) {
-                    updateMachineSettingsStatus(data.error || 'Failed to save machine settings.', true);
-                    showStatus(data.error || 'Failed to save machine settings.', true);
-                    return;
-                }
-
-                const refreshed = await loadGlobalSettings();
-                if (refreshed) {
-                    showStatus('Machine settings saved successfully.');
-                    applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
-                }
-            } catch (e) {
-                const msg = `Failed to save machine settings: ${e.message}`;
-                updateMachineSettingsStatus(msg, true);
-                showStatus(msg, true);
             }
         }
 
@@ -3134,103 +3084,6 @@
             previewEl.style.opacity = (text === '(omitted)' || text === '(default)' || text === '(empty)') ? '0.5' : '1';
         }
 
-                                                async function handleSaveAndRun(shouldRun) {
-            if (shouldRun && !ensureProjectLoadedForRun('starting the runner')) {
-                return false;
-            }
-            if (shouldRun && !ensureRunnerPreflightReady('start the runner')) {
-                return false;
-            }
-
-            const { common: activeCommon, app: activeApp, missingRequired, missingReconSpec } = syncActivePipelineFromForm();
-
-            if (missingRequired.length > 0) {
-                showStatus(`Please set required app option(s): ${missingRequired.join(', ')}`, true);
-                return false;
-            }
-            if (missingReconSpec) {
-                showStatus('Please select a Reconstruction Workflow (--recon-spec) for QSIRecon.', true);
-                return false;
-            }
-
-            const config = {
-                common: activeCommon,
-                app: activeApp,
-                validation: {
-                    bids_folder: document.getElementById('validation_bids_folder').value.trim(),
-                    derivatives_folder: document.getElementById('validation_derivatives_folder').value.trim(),
-                    pipeline: document.getElementById('validation_pipeline').value,
-                    sessions: document.getElementById('validation_sessions').value.trim(),
-                    verbose: document.getElementById('validation_verbose').checked,
-                    quiet: document.getElementById('validation_quiet').checked,
-                    list_missing: document.getElementById('validation_missing_only').checked
-                }
-            };
-
-            if (lastProjectId) {
-                config.pipelines = cloneJson(currentProjectPipelines) || {};
-                config.active_pipeline = currentPipelineId || 'default';
-                // Defense in depth: /save_project now merges rather than
-                // replaces (see gui/gui_projects.py::save_project), so this
-                // is no longer required to avoid wiping HPC settings -- but
-                // carrying it through keeps this payload self-consistent
-                // even before hitting the server.
-                config.hpc = cloneJson(currentProjectConfig?.hpc || {});
-            }
-
-            const filename = document.getElementById('config_name').value || 'config.json';
-            const config_folder = document.getElementById('config_folder').value.trim();
-            
-            const values = saveState.read('project');   // what this request sends
-            try {
-                // If a project is loaded, save to project. Otherwise save as standalone config.
-                const savePayload = { filename, config, config_folder };
-                if (lastProjectId) {
-                    savePayload.project_id = lastProjectId;
-                }
-                
-                const resp = await fetch('/save_config', { 
-                    method: 'POST', 
-                    headers: { 'Content-Type': 'application/json' }, 
-                    body: JSON.stringify(savePayload) 
-                });
-                const resData = await resp.json();
-                if (resData.message) {
-                    lastSavedPath = resData.path;
-                    if (lastProjectId) {
-                        if (resData.project && resData.project.config) {
-                            currentProjectConfig = cloneJson(resData.project.config) || {};
-                            const refreshed = ensureProjectPipelineState(currentProjectConfig);
-                            currentProjectPipelines = refreshed.pipelines;
-                            currentPipelineId = refreshed.activePipeline;
-                            renderPipelinePresetSelector();
-                            syncCurrentProjectConfigWithPipelines();
-                        }
-                        lastProjectSavedAt = new Date().toISOString();
-                        lastProjectSavePath = resData.path || `projects/${lastProjectId}/project.json`;
-                        if (loadedProjectMeta && loadedProjectMeta.id === lastProjectId) {
-                            loadedProjectMeta.last_modified = lastProjectSavedAt;
-                        }
-                        setProjectDirty(false);
-                    }
-                    showStatus(resData.message);
-                    const _noOptsNotice = document.getElementById('no-saved-options-notice');
-                    if (_noOptsNotice) _noOptsNotice.remove();
-                    if (shouldRun) executeNow();
-                    else document.getElementById('runApp').style.display = 'inline-block';
-                    // SLURM edits are not sent by this save, so they stay counted.
-                    saveState.commit('project', values, { keep: saveState.isHpcKey });
-                    return true;
-                } else {
-                    showStatus(resData.error, true);
-                    return false;
-                }
-            } catch (e) {
-                showStatus("Failed to save config: " + e.message, true);
-                return false;
-            }
-        }
-
         function syncRunnerSubjectFilterWithAnalysisLevel() {
             const analysisEl = document.getElementById('analysis_level');
             const subjectsEl = document.getElementById('runner_subjects');
@@ -3329,7 +3182,7 @@
             }
 
             if (!lastSavedPath) {
-                showStatus('Save the config first (Save Only or Save & Start Runner), then run the pilot estimator.', true);
+                showStatus('Save the config first (Save or Save & Start Runner), then run the pilot estimator.', true);
                 return;
             }
 
@@ -4867,7 +4720,6 @@
         
         var currentProjectConfig = null;
         let hpcPreflightUpdateScheduled = false;
-        let hpcSaveInProgress = false;
 
         // Cached result of the async DataLad SSH reachability check.
         // null = not yet checked, true/false = last result.
@@ -5062,16 +4914,6 @@
                 panel.className = 'alert alert-warning py-2 px-3 small mb-3';
                 badge.className = 'badge bg-warning text-dark';
                 badge.textContent = 'Needs Attention';
-            }
-
-            const saveBtn = document.getElementById('hpcSaveBtn');
-            if (saveBtn) {
-                saveBtn.disabled = !state.ready || !lastProjectId || hpcSaveInProgress || !state.dirty;
-                saveBtn.title = !lastProjectId
-                    ? 'Load a project first.'
-                    : (!state.ready
-                        ? 'Fix HPC preflight checks before saving.'
-                        : (state.dirty ? 'Save HPC settings to the active project.' : 'No HPC changes to save.'));
             }
 
             const discardBtn = document.getElementById('hpcDiscardBtn');
@@ -5286,19 +5128,6 @@
             }
         }
 
-        function setHpcSaveButtonBusy(isBusy) {
-            hpcSaveInProgress = !!isBusy;
-            const btn = document.getElementById('hpcSaveBtn');
-            if (!btn) return;
-            if (isBusy) {
-                btn.dataset.originalText = btn.innerHTML;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Saving...';
-            } else if (btn.dataset.originalText) {
-                btn.innerHTML = btn.dataset.originalText;
-            }
-            scheduleHpcPreflightRefresh();
-        }
-
         async function checkHPCEnvironment() {
             const statusEl = document.getElementById('hpcEnvStatus');
             const badgesEl = document.getElementById('hpcEnvBadges');
@@ -5469,132 +5298,6 @@
         // loadHpcSettingsToForm() / getHpcSettingsFromForm() moved to
         // static/js/hpc_settings.js
 
-        async function saveHPCSettings() {
-            if (hpcSaveInProgress) return;
-
-            const hpcSettings = getHpcSettingsFromForm();
-            if (!hpcSettings) return;
-
-            if (!lastProjectId) {
-                logHPC('No project loaded', true);
-                return;
-            }
-
-            const preflight = evaluateHpcPreflight();
-            if (!preflight.ready) {
-                const missing = preflight.blockingFailures.map((item) => item.label).join(', ');
-                logHPC('Cannot save HPC settings. Fix preflight: ' + missing, true);
-                scheduleHpcPreflightRefresh();
-                return;
-            }
-
-            logHPC('Saving HPC settings...');
-            setHpcSaveButtonBusy(true);
-
-            try {
-                // Sync the Execution Parameters form into
-                // currentProjectPipelines/currentProjectConfig first -- this
-                // save path used to clone currentProjectConfig directly with
-                // no equivalent step, so a pipeline's output_folder/
-                // pipeline_app_name/container could still be stale here even
-                // though hpc.* itself saved fine (see pipeline_form_sync.js's
-                // header comment for the real incident this caused: Cohort
-                // Setup read that stale snapshot and operated on the wrong
-                // dataset). Ignore missingRequired/missingReconSpec here --
-                // an HPC-only save shouldn't be blocked by an unrelated,
-                // still-incomplete app option.
-                syncActivePipelineFromForm();
-                const baseConfig = cloneJson(currentProjectConfig || {}) || {};
-
-                // Compute Preset is where users actually pick FastSurfer's
-                // longitudinal BIDS mode most of the time (this tab, not the
-                // Run App tab's checkbox) -- keep app.execution_adapter in
-                // sync here too when one of the two FastSurfer-family presets
-                // is explicitly selected, so this save can't silently leave
-                // the wrong adapter active. 'auto'/'custom' are left alone:
-                // they aren't an explicit FastSurfer choice and shouldn't
-                // clobber whatever the Run App tab already set.
-                if (hpcSettings.preset === 'fastsurfer_bids' || hpcSettings.preset === 'fastsurfer') {
-                    const adapter = hpcSettings.preset === 'fastsurfer_bids' ? 'fastsurfer-bids' : 'fastsurfer-cross';
-                    baseConfig.app = { ...(baseConfig.app || {}), execution_adapter: adapter };
-                    const activePipeline = baseConfig.active_pipeline;
-                    if (activePipeline && baseConfig.pipelines && baseConfig.pipelines[activePipeline]) {
-                        baseConfig.pipelines[activePipeline] = {
-                            ...baseConfig.pipelines[activePipeline],
-                            app: { ...(baseConfig.pipelines[activePipeline].app || {}), execution_adapter: adapter }
-                        };
-                    }
-                    const fastsurferLongitudinalEl = document.getElementById('fastsurfer_longitudinal');
-                    if (fastsurferLongitudinalEl) fastsurferLongitudinalEl.checked = (adapter === 'fastsurfer-bids');
-                }
-
-                // Same idea for FreeSurfer, except the plain "freesurfer"
-                // preset has no execution_adapter concept of its own (unlike
-                // fastsurfer-cross above) -- picking it just clears any
-                // previously-set freesurfer-bids override instead of writing
-                // a fake adapter name.
-                if (hpcSettings.preset === 'freesurfer_bids' || hpcSettings.preset === 'freesurfer') {
-                    const adapter = hpcSettings.preset === 'freesurfer_bids' ? 'freesurfer-bids' : undefined;
-                    const patchApp = (existing) => {
-                        const next = { ...(existing || {}) };
-                        if (adapter) {
-                            next.execution_adapter = adapter;
-                        } else {
-                            delete next.execution_adapter;
-                        }
-                        return next;
-                    };
-                    baseConfig.app = patchApp(baseConfig.app);
-                    const activePipeline = baseConfig.active_pipeline;
-                    if (activePipeline && baseConfig.pipelines && baseConfig.pipelines[activePipeline]) {
-                        baseConfig.pipelines[activePipeline] = {
-                            ...baseConfig.pipelines[activePipeline],
-                            app: patchApp(baseConfig.pipelines[activePipeline].app)
-                        };
-                    }
-                    const freesurferBidsLongitudinalEl = document.getElementById('freesurfer_bids_longitudinal');
-                    if (freesurferBidsLongitudinalEl) freesurferBidsLongitudinalEl.checked = (adapter === 'freesurfer-bids');
-                }
-
-                const resp = await fetch(`/save_project/${lastProjectId}`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        config: {
-                            ...baseConfig,
-                            hpc: hpcSettings
-                        }
-                    })
-                });
-
-                if (resp.ok) {
-                    if (!currentProjectConfig || typeof currentProjectConfig !== 'object') {
-                        currentProjectConfig = {};
-                    }
-                    currentProjectConfig.hpc = hpcSettings;
-                    if (baseConfig.app) currentProjectConfig.app = baseConfig.app;
-                    if (baseConfig.pipelines) currentProjectConfig.pipelines = baseConfig.pipelines;
-                    lastProjectSavedAt = new Date().toISOString();
-                    lastProjectSavePath = `projects/${lastProjectId}/project.json`;
-                    lastSavedPath = lastProjectSavePath;
-                    if (loadedProjectMeta && loadedProjectMeta.id === lastProjectId) {
-                        loadedProjectMeta.last_modified = lastProjectSavedAt;
-                    }
-                    setProjectDirty(false);
-                    logHPC('HPC settings saved successfully');
-                    showStatus('HPC settings saved to project');
-                } else {
-                    const data = await resp.json();
-                    logHPC('Error: ' + (data.error || 'Failed to save'), true);
-                }
-            } catch (e) {
-                logHPC('Error saving settings: ' + e.message, true);
-            } finally {
-                setHpcSaveButtonBusy(false);
-                scheduleHpcPreflightRefresh();
-            }
-        }
-
         function resetHPCSettings() {
             if (!lastProjectId) {
                 logHPC('No project loaded', true);
@@ -5622,7 +5325,7 @@
                 return false;
             }
             if (!lastSavedPath) {
-                logHPC(`No saved config found. Click "Save Only" first, then ${actionLabel}.`, true);
+                logHPC(`No saved config found. Click "Save" first, then ${actionLabel}.`, true);
                 return false;
             }
             const preflight = evaluateHpcPreflight();

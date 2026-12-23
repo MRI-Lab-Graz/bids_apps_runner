@@ -97,4 +97,14 @@ describe('getHpcSettingsFromForm', () => {
 
         expect(settings).toBeNull();
     });
+
+    it('tells onError why it refused, even when silent', () => {
+        const onError = vi.fn();
+        fillRequiredFields();
+        document.getElementById('hpc_partition').value = '';
+
+        expect(getHpcSettingsFromForm({ silent: true, onError })).toBeNull();
+        expect(onError).toHaveBeenCalledWith('Partition is required.');
+        expect(window.logHPC).not.toHaveBeenCalled();
+    });
 });

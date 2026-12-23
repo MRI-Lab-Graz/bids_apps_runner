@@ -271,7 +271,7 @@ function syncActivePipelineFromForm() {
         };
         renderPipelinePresetSelector();
         // The missing link that caused the incident above: without this,
-        // currentProjectConfig (what saveHPCSettings() and anything else
+        // currentProjectConfig (what anything else
         // that clones it actually persists) only ever reflects the DOM
         // when the main Save button's own handler happened to run this
         // same construction inline -- any other save path saw whatever

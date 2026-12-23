@@ -29,7 +29,9 @@ describe('Run App step markup', () => {
             const n = Number(h.getAttribute('data-step'));
             expect(n).toBeGreaterThanOrEqual(1);
             expect(n).toBeLessThanOrEqual(5);
-            const m = h.textContent.trim().match(/^Step (\d) · (.+?)(\s+Documentation)?$/);
+            const label = h.cloneNode(true);
+            label.querySelectorAll('.scope-tag').forEach((t) => t.remove());
+            const m = label.textContent.trim().match(/^Step (\d) · (.+?)(\s+Documentation)?$/);
             expect(m, h.textContent).not.toBeNull();
             expect(Number(m[1])).toBe(n);
             expect(MAP[m[2].trim()]).toBe(n);
@@ -85,9 +87,29 @@ describe('Run App step markup', () => {
     });
 
     it('handleSaveAndRun commits what it sent, keeping the unwritten SLURM edits', () => {
-        const fn = html.slice(html.indexOf('async function handleSaveAndRun'));
-        const body = fn.slice(0, fn.indexOf('function syncRunnerSubjectFilter'));
-        expect(body).toMatch(/saveState\.read\('project'\)[\s\S]*fetch\('\/save_config'[\s\S]*saveState\.commit\('project', \w+, \{ keep: saveState\.isHpcKey \}\)[\s\S]*return true;/);
+        const js = fs.readFileSync(path.resolve(__dirname, '../static/js/save_actions.js'), 'utf8');
+        const body = js.slice(js.indexOf('async function handleSaveAndRun'));
+        expect(body).toMatch(/saveState\.read\('project'\)[\s\S]*fetch\('\/save_config'[\s\S]*const keep = hpcSettings \? undefined : saveState\.isHpcKey;[\s\S]*saveState\.commit\('project', \w+, \{ keep \}\)[\s\S]*return true;/);
+    });
+
+    it('has one save path: the old buttons are gone', () => {
+        for (const s of ['saveCurrentProjectFromProjectsTab', 'saveHPCSettings', 'hpcSaveBtn', '>Save Only<',
+            'Save for This Machine', 'onclick="saveMachineSettings', 'Click "Save Only"']) {
+            expect(html, s).not.toContain(s);
+        }
+        expect(html.match(/onclick="saveAll\(\)"/g)).toHaveLength(1);
+        expect(html.match(/onclick="handleSaveAndRun\(true\)"/g)).toHaveLength(1);
+        expect(html.indexOf('js/save_actions.js')).toBeGreaterThan(html.indexOf('js/save_state.js'));
+    });
+
+    it('tags each block with what a save covers', () => {
+        const tags = [...doc.querySelectorAll('.scope-tag')].map((t) => t.textContent);
+        expect(new Set(tags)).toEqual(new Set(['machine', 'project', 'this run']));
+    });
+
+    it('keeps the Save button below the dialogs', () => {
+        const z = Number(doc.getElementById('saveBtn').parentElement.style.zIndex);
+        expect(z).toBeLessThan(1000);
     });
 
     it('leaves project dirtiness in project_loader.js to saveState', () => {
@@ -105,7 +127,7 @@ describe('Run App step markup', () => {
         order.slice(1).forEach((el, i) => expect(precedes(order[i], el), el.outerHTML).toBe(true));
     });
     it('keeps the SLURM settings ids and opens the cohort card', () => {
-        for (const id of ['hpc_partition', 'hpc_time', 'hpc_mem', 'hpc_cpus', 'hpcSaveBtn']) expect(q('#' + id)).not.toBeNull();
+        for (const id of ['hpc_partition', 'hpc_time', 'hpc_mem', 'hpc_cpus']) expect(q('#' + id)).not.toBeNull();
         expect(q('#cohortPanelBody').getAttribute('style') || '').not.toContain('display:none');
     });
     it('has no section header that can fold the HPC flow', () => {

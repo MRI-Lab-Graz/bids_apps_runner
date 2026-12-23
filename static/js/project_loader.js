@@ -834,14 +834,6 @@ async function loadProjectAndSwitch(projectId) {
     }
 }
 
-async function saveCurrentProjectFromProjectsTab() {
-    if (!lastProjectId) {
-        showStatus('Load a project first, then save it.', true);
-        return;
-    }
-    await handleSaveAndRun(false);
-}
-
 function applySavedAppConfig(cfg) {
     const options = cfg.app && cfg.app.options ? cfg.app.options : [];
     const unhandledArgs = [];
@@ -1590,7 +1582,7 @@ function selectContainer(ref) {
 
 function onContainerAppChange() {
     _renderContainerVersions(document.getElementById('container_app_select').value);
-    document.getElementById('container_select').dispatchEvent(new Event('change', { bubbles: true }));
+    document.getElementById('container_select').dispatchEvent(new Event('change'));
 }
 
 async function scanContainers(loadToken = null, options = {}) {
