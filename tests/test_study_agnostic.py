@@ -58,3 +58,10 @@ def test_cluster_facts_fall_back_to_the_cluster_config():
     assert "configs/cluster.json" in SUBMIT
     assert "cluster_cfg '.datalad.remote_bin'" in SUBMIT
     assert "cluster_cfg '.hpc.exclude_nodes'" in SUBMIT
+
+
+def test_setup_and_submit_use_the_repo_venv_on_any_node():
+    # ~/.local/bin/datalad is broken on some compute nodes (its python lacks the
+    # package): setup's output clone failed there (study 144, 2026-12-23).
+    header = SUBMIT.split("cmd_setup() {")[0]
+    assert 'PATH="${REPO_DIR}/.datalad-slurm-venv/bin:$PATH"' in header

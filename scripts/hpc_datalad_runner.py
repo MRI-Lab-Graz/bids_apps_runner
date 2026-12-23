@@ -866,13 +866,18 @@ echo "run.py finished for sub-${{SUBJECT_LABEL}}"
         for opt in options:
             extra_flags += f" \\\n    {_shell_quote(str(opt))}"
 
+        fmap_bind = (
+            '    "${FMAP_BINDS[@]}" \\\n' if self.bids_app.get("dwi_fieldmaps_only") else ""
+        )
+
         return f"""
+{self._dwi_fieldmaps_block()}
 # Run BIDS app: {app_name}
 echo "--- Running {app_name} for sub-${{SUBJECT_LABEL}} ---"
 "$APPTAINER_BIN" run \\
     --cleanenv \\
 {extra_apptainer_args}{extra_env}    -B "${{BIDS_DIR}}":/bids:ro \\
-    -B "${{OUT_DIR}}":/output \\
+{fmap_bind}    -B "${{OUT_DIR}}":/output \\
 {extra_binds}    -B "${{TMP_DIR}}":/tmp \\
     "${{APPTAINER_FILTER_BIND[@]}}" \\
     {container} \\
@@ -883,6 +888,40 @@ echo "--- Running {app_name} for sub-${{SUBJECT_LABEL}} ---"
 
 echo "{app_name} finished for sub-${{SUBJECT_LABEL}}"
 {self._prune_tractograms_block(container)}{self._rename_timed_matrices_block()}"""
+
+    def _dwi_fieldmaps_block(self) -> str:
+        """Optional (bids_app.dwi_fieldmaps_only): per session with DWI, copy the
+        fieldmaps whose IntendedFor names a dwi file to scratch and bind that
+        over fmap/, so a task fieldmap cannot collide with them (BIDS
+        inheritance; --bids-filter-file does not help). Raw data is untouched.
+        Fails closed: DWI without such a fieldmap stops the task. Empty string
+        when not configured."""
+        if not self.bids_app.get("dwi_fieldmaps_only"):
+            return ""
+        return r"""
+# >>> dwi fieldmaps >>>
+FMAP_BINDS=()
+for dwi in "${BIDS_DIR}/sub-${SUBJECT_LABEL}"/dwi "${BIDS_DIR}/sub-${SUBJECT_LABEL}"/ses-*/dwi; do
+    [[ -d "$dwi" ]] || continue
+    base=$(dirname "$dwi")
+    rel=${base#"${BIDS_DIR}/"}
+    view="${WORK_DIR}/fmap_view/$(basename "$base")"
+    mkdir -p "$view"
+    for j in "$base"/fmap/*.json; do
+        [[ -e "$j" ]] || continue
+        python3 -c 'import json,sys
+v = json.load(open(sys.argv[1])).get("IntendedFor") or []
+sys.exit(not any("dwi/" in x for x in ([v] if isinstance(v, str) else v)))' "$j" || continue
+        cp -L -- "${j%.json}".* "$view/"
+    done
+    if [[ -z "$(ls -A "$view")" ]]; then
+        echo "[ERROR] ${rel}: DWI but no fieldmap with IntendedFor a dwi file -- refusing to run without distortion correction" >&2
+        exit 1
+    fi
+    FMAP_BINDS+=(-B "${view}:/bids/${rel}/fmap:ro")
+done
+# <<< dwi fieldmaps <<<
+"""
 
     def _prune_tractograms_block(self, container: str) -> str:
         """Optional (bids_app.prune_tractograms): after the app succeeded, verify the
