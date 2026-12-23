@@ -21,7 +21,7 @@ set -e
 case "$1" in
     --version) echo "datalad 0.0"; exit 0 ;;
     clone)     [[ "$2" != *BROKEN* ]] || exit 1; dir="$3" ;;
-    create)    [[ -z "${FAIL_CREATE:-}" ]] || exit 1; dir="$2" ;;
+    create)    [[ -z "${FAIL_CREATE:-}" || "$2" != */derivatives/* ]] || exit 1; dir="$2" ;;
     *)         exit 1 ;;
 esac
 git init -q "$dir"
@@ -198,3 +198,46 @@ def test_ssh_input_url_is_the_registration_fallback(
     assert result.returncode == 0, result.stdout + result.stderr
     assert any(line.startswith(f"fakehost bash -s -- {study} app") for line in ssh_log())
     assert "derivatives/app" in git_out(study, "show", "derivatives:.gitmodules")
+
+
+def test_bad_study_repo_stops_the_dataset_before_any_server_write(
+    run_setup, marker, server, base_env
+):
+    run_setup(["a"], "--dry-run")  # creates the study repo only
+    study = server / "a"
+    (study / "new").write_text("n")
+    subprocess.run(["git", "-C", str(study), "add", "new"], check=True, env=base_env)
+    result = run_setup(["a", "b"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "PRECHECK:" in result.stderr
+    assert not (study / "derivatives" / "app").exists()
+    assert marker("b").exists() and not marker("a").exists()
+    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
+    assert git_out(study, "diff-index", "--cached", "--name-only", "HEAD") == "new"
+
+
+def test_rerun_after_failed_commit_completes_the_registration(
+    run_setup, marker, server, base_env
+):
+    run_setup(["a"], "--dry-run")
+    study = server / "a"
+    hook = study / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+
+    def unstage():
+        subprocess.run(["git", "-C", str(study), "reset", "-q"], check=True, env=base_env)
+
+    assert run_setup(["a"]).returncode == 1
+    assert run_setup(["a"]).returncode == 1  # leftovers still staged
+    unstage()
+    assert run_setup(["a"]).returncode == 1  # hook still failing
+    unstage()
+    hook.unlink()
+    result = run_setup(["a"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert marker("a").exists()
+    assert "derivatives/app" in git_out(study, "show", "derivatives:.gitmodules")
+    assert git_out(study, "show", "--name-only", "--format=", "derivatives", "--").split() == [
+        ".gitmodules", "derivatives/app"]
+    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"

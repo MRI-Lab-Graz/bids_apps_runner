@@ -762,7 +762,6 @@ cmd_setup() {
         #    output_url_template must use ssh:// (plain git+annex over ssh), not
         #    ria+ssh:// -- the latter requires a proper RIA store and will fail
         #    with "RIA URI not recognized" against a plain `datalad create`.
-        log "[$DS] Creating output dataset on DataLad server..."
         local server_path
         case "$output_url" in
             ssh://*)     server_path="${output_url#ssh://}" ;;
@@ -771,6 +770,36 @@ cmd_setup() {
         esac
         local ssh_host="${server_path%%/*}"
         local remote_path="/${server_path#*/}"
+        # The parent is the STUDY dataset: <study> in <study>/derivatives/<app>
+        # of the output URL. Not the input dataset -- for qsirecon/xcp_d that is
+        # itself a derivative (qsiprep/fmriprep output), and registering there
+        # nests the output inside the wrong repo. Input URL is only the
+        # fallback for an output path that isn't under derivatives/.
+        local reg_host reg_path
+        if [[ "$remote_path" == */derivatives/* ]]; then
+            reg_host="$ssh_host"
+            reg_path="${remote_path%/derivatives/*}"
+        elif [[ "$input_url" == ssh://* ]]; then
+            local input_server_path="${input_url#ssh://}"
+            reg_host="${input_server_path%%/*}"
+            reg_path="/${input_server_path#*/}"
+        else
+            reg_host="${input_url%%:*}"
+            reg_path="${input_url#*:}"
+        fi
+        # Look before writing: a bad server or study repo skips this dataset
+        # with nothing changed there. ssh_host too when it is another machine.
+        local check_host precheck_failed=false
+        for check_host in "$reg_host" "$ssh_host"; do
+            run ssh "$check_host" bash -s -- "$reg_path" "$REMOTE_BIN" \
+                < "${SCRIPT_DIR}/setup_precheck_remote.sh" || { precheck_failed=true; break; }
+            [[ "$ssh_host" != "$reg_host" ]] || break
+        done
+        if $precheck_failed; then
+            warn "[$DS] Server precheck failed – skipping"; failed=$((failed + 1)); continue
+        fi
+
+        log "[$DS] Creating output dataset on DataLad server..."
         local remote_path_prefix=""
         [[ -n "$REMOTE_BIN" ]] && remote_path_prefix="export PATH='${REMOTE_BIN}':\$PATH; "
         # Fatal: an existing dataset makes this succeed (test -d), so a failure
@@ -806,25 +835,8 @@ cmd_setup() {
         #    checked out to beforehand, typically master) is restored
         #    afterward, so a plain clone of the input dataset keeps showing
         #    raw BIDS data only -- the derivatives link is opt-in via
-        #    `git checkout derivatives`. Idempotent: skips registration if
-        #    .gitmodules already references this app's subdataset.
-        # The parent is the STUDY dataset: <study> in <study>/derivatives/<app>
-        # of the output URL. Not the input dataset -- for qsirecon/xcp_d that is
-        # itself a derivative (qsiprep/fmriprep output), and registering there
-        # nests the output inside the wrong repo. Input URL is only the
-        # fallback for an output path that isn't under derivatives/.
-        local reg_host reg_path
-        if [[ "$remote_path" == */derivatives/* ]]; then
-            reg_host="$ssh_host"
-            reg_path="${remote_path%/derivatives/*}"
-        elif [[ "$input_url" == ssh://* ]]; then
-            local input_server_path="${input_url#ssh://}"
-            reg_host="${input_server_path%%/*}"
-            reg_path="/${input_server_path#*/}"
-        else
-            reg_host="${input_url%%:*}"
-            reg_path="${input_url#*:}"
-        fi
+        #    `git checkout derivatives`. Idempotent: skips registration if the
+        #    committed .gitmodules there already has this app's subdataset.
         run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN" <<'REMOTE_SCRIPT' \
             || { warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on the study dataset – skipping"; failed=$((failed + 1)); continue; }
 set -e
@@ -835,7 +847,10 @@ default_branch=$(git symbolic-ref --short HEAD)
 # Whatever fails below, leave the shared study repo on the branch it was on.
 trap 'git checkout "$default_branch" >/dev/null 2>&1 || true' EXIT
 git checkout derivatives 2>/dev/null || git checkout -b derivatives
-if ! grep -q "derivatives/${app_name}" .gitmodules 2>/dev/null; then
+# Registered means committed: an entry left staged or on disk by a failed
+# commit must not count.
+if ! git config --blob HEAD:.gitmodules --get-regexp '\.path$' 2>/dev/null |
+        cut -d' ' -f2- | grep -qxF "derivatives/${app_name}"; then
     git submodule add "./derivatives/${app_name}" "derivatives/${app_name}"
     # Only these two paths: datalad >= 1.8's bare `save` also stages every
     # subject subdataset's newer state and then fails, which on 2026-12-17 left
