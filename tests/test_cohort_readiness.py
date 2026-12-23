@@ -155,3 +155,47 @@ def test_cohort_readiness_passes_and_surfaces_freesurfer_bids_adapter(client, di
     assert "execution_adapter" in by_id
     assert "freesurfer-bids" in by_id["execution_adapter"]["detail"]
     assert data["ready"] is True
+
+
+def _setup_done(client, project_id):
+    data = client.get(f"/cohort/readiness?project_id={project_id}").get_json()
+    return {c["id"]: c for c in data["checks"]}["setup_done"]
+
+
+def test_cohort_readiness_setup_done_follows_the_marker(client, disposable_project, tmp_path):
+    bids_dir = tmp_path / "bids"
+    bids_dir.mkdir()
+    (tmp_path / "x.sif").write_text("fake")
+    _save(
+        disposable_project,
+        {
+            "bids_folder": str(bids_dir),
+            "output_folder": str(tmp_path / "derivatives"),
+            "container": str(tmp_path / "x.sif"),
+            "container_engine": "apptainer",
+        },
+        {"analysis_level": "participant", "options": [], "mounts": []},
+        hpc={"partition": "gpu", "time": "06:00:00", "mem": "24G", "cpus": 8},
+    )
+
+    check = _setup_done(client, disposable_project)
+    assert (check["ok"], check["blocking"], check["detail"]) == (False, False, "Run Setup.")
+
+    cfg = client.get(f"/cohort/preview_config?project_id={disposable_project}").get_json()["config"]
+    dataset = cfg["datasets"][0]
+    dataset = dataset["id"] if isinstance(dataset, dict) else dataset
+    url = cfg["datalad"]["output_url_template"].replace("{dataset_id}", dataset, 1)
+    marker = tmp_path / "derivatives" / ".git" / "prism_setup_done"
+    marker.parent.mkdir(parents=True)
+
+    marker.write_text(f"2026-12-23\n{url}\n")
+    check = _setup_done(client, disposable_project)
+    assert (check["ok"], check["detail"]) == (True, "Set up 2026-12-23.")
+
+    for bad in (b"2026-12-23\nssh://other/url\n", b"2026-12-23\n", b"\xff\xfe\n"):
+        marker.write_bytes(bad)
+        assert _setup_done(client, disposable_project)["ok"] is False
+
+    marker.unlink()
+    marker.mkdir()  # unreadable
+    assert _setup_done(client, disposable_project)["ok"] is False

@@ -39,6 +39,18 @@ describe('substepStates', () => {
     });
 });
 
+describe('setup badge', () => {
+    it.each([
+        [null, true, 'green', 'done'],
+        [null, false, 'grey', 'not done'],
+        [null, undefined, 'grey', 'not run this session'],
+        [{ command: 'setup', status: 'failed' }, true, 'red', 'failed'],
+        [{ command: 'setup', status: 'running' }, true, 'grey', 'running'],
+    ])('setup badge %#', (setupJob, setupMarker, state, note) => {
+        expect(substepStates({ setupJob, setupMarker })[0]).toEqual({ id: 'setup', state, note });
+    });
+});
+
 describe('initStep5Flow', () => {
     let params;
     let flow;
@@ -57,6 +69,20 @@ describe('initStep5Flow', () => {
     it('renders on init', () => {
         expect(badge('setup').textContent).toBe('not run this session');
         expect(badge('setup').className).toBe('badge bg-secondary');
+    });
+
+    it('reads the marker from readiness, per project', () => {
+        flow.setReadiness({ ready: false, checks: [{ id: 'setup_done', ok: true, blocking: false }] }, params);
+        expect(badge('setup').textContent).toBe('done');
+        params = { project_id: 'b', pipeline_id: 'p' }; flow.refresh();
+        expect(badge('setup').textContent).toBe('not run this session');
+    });
+
+    it('shows a missing marker until a setup completes', () => {
+        flow.setReadiness({ ready: false, checks: [{ id: 'setup_done', ok: false, blocking: false }] }, params);
+        expect(badge('setup').textContent).toBe('not done');
+        flow.jobStarted('setup', {}); flow.jobDone('completed');
+        expect(badge('setup').textContent).toBe('done');
     });
 
     it('keeps jobs per project', () => {

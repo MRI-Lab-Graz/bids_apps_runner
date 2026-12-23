@@ -15,9 +15,13 @@
   function substepStates(o) {
     var pilot = o.pilot, gate = o.submitGate, setup = o.setupJob, status = o.statusJob;
     var name = pilot && pilot.state;
+    // This session's running/failed/cancelled job beats the marker on disk.
+    var unfinished = setup && setup.status !== 'completed';
+    var done = !unfinished && (o.setupMarker === true || !!setup);
     return [
-      { id: 'setup', state: setup ? jobState(setup) : 'grey',
-        note: !setup ? 'not run this session' : setup.status === 'completed' ? 'done' : setup.status },
+      { id: 'setup', state: unfinished ? jobState(setup) : done ? 'green' : 'grey',
+        note: unfinished ? setup.status : done ? 'done'
+          : o.setupMarker === false ? 'not done' : 'not run this session' },
       { id: 'pilot', note: name || 'unknown',
         state: name === 'done' || name === 'waived' ? 'green' : name === 'failed' || name === 'stale' ? 'red' : 'grey' },
       { id: 'submit', state: !gate ? 'grey' : gate.allowed ? 'green' : 'red',
@@ -53,7 +57,9 @@
       var p = pilot && pilot.key === key ? pilot.s : null;
       var r = readiness && readiness.key === key ? readiness.data : null;
       var mine = jobs[key] || {};
-      substepStates({ pilot: p, submitGate: gate(p, r), setupJob: mine.setup, statusJob: mine.status })
+      var marker = r && (r.checks || []).find(function (c) { return c.id === 'setup_done'; });
+      substepStates({ pilot: p, submitGate: gate(p, r), setupJob: mine.setup, statusJob: mine.status,
+        setupMarker: marker ? marker.ok : undefined })
         .forEach(function (s) {
           var el = document.querySelector('[data-substep="' + s.id + '"]');
           if (!el) return;

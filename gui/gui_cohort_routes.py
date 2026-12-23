@@ -192,6 +192,22 @@ def _pipeline_completeness_status(cohort_cfg: dict[str, Any], base_dir: Path) ->
     }
 
 
+def _setup_marker(cohort_cfg: dict[str, Any]) -> tuple[bool, str]:
+    """(ok, detail) from the marker `submit_bids_cohort.sh setup` leaves in
+    the output clone: line 1 date, line 2 the output URL it was set up for."""
+    entry = cohort_cfg["datasets"][0]
+    dataset = entry["id"] if isinstance(entry, dict) else entry
+    url = cohort_cfg["datalad"]["output_url_template"].replace("{dataset_id}", dataset, 1)
+    marker = Path(cohort_cfg["paths"]["output_dir"]) / ".git" / "prism_setup_done"
+    try:
+        lines = marker.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        lines = []
+    if lines[1:2] != [url]:
+        return False, "Run Setup."
+    return True, f"Set up {lines[0]}."
+
+
 def _run_cohort_async(job_id: str, cmd: list[str], log_file: Path) -> None:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with _cohort_jobs_lock:
@@ -424,6 +440,10 @@ def register_cohort_routes(
                         "Confirm this matches your intent."
                     ),
                 )
+
+        if cohort_cfg is not None:
+            done, detail = _setup_marker(cohort_cfg)
+            add("setup_done", "Cohort setup done", done, blocking=False, detail=detail)
 
         st = _pilot_state_for(project_id, pipeline_id, cohort_cfg)
         passed = st["state"] in ("done", "waived")

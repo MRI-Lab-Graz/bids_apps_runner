@@ -19,6 +19,12 @@ describe('mergeChecks', () => {
         expect(step(r2, 5).state).toBe('green');
     });
 
+    it('a missing setup marker sits in step 5 without turning it red', () => {
+        const r = mergeChecks([src('serverCohort', [ok('project'), bad('setup_done', { blocking: false })])]);
+        expect(step(r, 5).checks.map((c) => [c.id, c.fieldId])).toEqual([['setup_done', 'cohortSetupBtn']]);
+        expect(step(r, 5).state).toBe('green');
+    });
+
     it('all blocking checks ok => step green', () => {
         const r = mergeChecks([src('serverLocal', [ok('project'), ok('bids_folder'), ok('output_folder')])]);
         expect(step(r, 2).state).toBe('green');

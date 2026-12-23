@@ -14,7 +14,7 @@
 //                                          - where data and images live
 //   3 options, fs_license, execution_adapter - app-level arguments
 //   4 hpc_* and notify_email, gpu_feasibility, hpc_dirty, hpc_form - SLURM
-//   5 datalad_compute                      - last gate before submitting
+//   5 datalad_compute, pilot_done, setup_done - last gates before submitting
 // Deliberately unmapped: cohort_config (a derivation failure with no input
 // of its own) and anything new; those fall to SOURCE_DEFAULT_STEP and warn.
 // fieldId is a verified DOM id in templates/index.html; omitted when there is
@@ -59,6 +59,7 @@ var CHECK_TABLE = {
     hpc_dirty: { step: 4, forceNonBlocking: true },
     datalad_compute: { step: 5 },
     pilot_done: { step: 5, fieldId: 'pilotRunBtn' },
+    setup_done: { step: 5, fieldId: 'cohortSetupBtn' },
 };
 
 var SOURCE_DEFAULT_STEP = { clientRunner: 3, clientHpc: 4, serverLocal: 3, serverCohort: 5, serverFs: 2 };
