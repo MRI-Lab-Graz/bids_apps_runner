@@ -3,8 +3,15 @@
 
 var saveAllRunning = false;
 
+// A half-restored form must not be written over the saved settings.
+function _refuseWhileLoading() {
+    if (!saveState.loading()) return false;
+    showStatus('The project is still loading. Save again in a moment.', true);
+    return true;
+}
+
 async function saveAll() {
-    if (saveAllRunning) return;
+    if (saveAllRunning || _refuseWhileLoading()) return;
     saveAllRunning = true;
     try {
         if (saveState.projectDirty() || (!lastProjectId && !saveState.changed('machine').size)) {
@@ -40,6 +47,7 @@ function _adoptWrittenHpc(hpc) {
 }
 
 async function handleSaveAndRun(shouldRun) {
+    if (_refuseWhileLoading()) return false;
     if (shouldRun && !ensureProjectLoadedForRun('starting the runner')) {
         return false;
     }
@@ -92,7 +100,8 @@ async function handleSaveAndRun(shouldRun) {
         config.active_pipeline = currentPipelineId || 'default';
         // /save_project merges by top-level key; hpc goes along so the
         // payload is self-consistent.
-        config.hpc = hpcSettings || cloneJson(currentProjectConfig?.hpc || {});
+        // Saved keys without a form field (exclude_nodes) stay.
+        config.hpc = { ...cloneJson(currentProjectConfig?.hpc || {}), ...hpcSettings };
     }
 
     const filename = document.getElementById('config_name').value || 'config.json';

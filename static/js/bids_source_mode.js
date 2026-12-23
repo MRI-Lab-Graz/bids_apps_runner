@@ -88,6 +88,7 @@ function switchBidsSourceMode(mode, userInitiated) {
         if (typeof applyVersionedOutputPaths === 'function') {
             applyVersionedOutputPaths({ source: 'bids-source-mode-switch' });
         }
+        if (window.saveState) saveState.edited(bidsFolderEl);
     }
 
     if (isRemote && !_remoteStudiesLoaded && typeof loadRemoteStudies === 'function') {
@@ -96,4 +97,5 @@ function switchBidsSourceMode(mode, userInitiated) {
     if (isRemote && typeof triggerDataladSSHCheck === 'function') {
         triggerDataladSSHCheck();
     }
+    if (window.saveState) saveState.refresh();
 }

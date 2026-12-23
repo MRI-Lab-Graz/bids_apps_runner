@@ -2128,6 +2128,7 @@
 
             scheduleRunnerPreflightRefresh();
             scheduleCheckPreflightRefresh();
+            if (window.saveState) saveState.refresh();
             return true;
         }
 
@@ -5439,6 +5440,7 @@
                 updateCohortDatasetDisplay();
             }
             autoFillDerivativesRootFromClone(cloneDir);
+            if (window.saveState) saveState.refresh();
         }
 
         // Auto-derive "Derivatives Root (Versioned Mode)" as <clone_dir>/derivatives
@@ -5555,6 +5557,7 @@
                         statusBox.textContent = `Connected — using ${target} as BIDS Dataset Folder.`;
                         document.getElementById('bids_folder').value = target;
                         updateCohortDatasetDisplay();
+                        if (window.saveState) saveState.edited(document.getElementById('bids_folder'));
                         btn.disabled = false;
                     } else if (data.status === 'failed') {
                         clearInterval(_remoteDatasetPollTimer);

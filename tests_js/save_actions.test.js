@@ -38,6 +38,7 @@ const sentConfig = () => JSON.parse(posts('/save_config')[0][1].body).config;
 const statuses = () => showStatus.mock.calls.map((c) => c[0]);
 const reply = (data, ok = true) => ({ ok, json: async () => data });
 let answers;
+let realMachinePayload;
 
 beforeEach(() => {
     document.body.innerHTML = FIXTURE;
@@ -86,6 +87,7 @@ beforeEach(() => {
     loadScript('save_state.js');
     loadScript('hpc_settings.js');
     loadScript('save_actions.js');
+    realMachinePayload = window.getMachineSettingsPayloadFromForm;
     // The fixture has one machine field, so the real payload reader cannot run.
     window.getMachineSettingsPayloadFromForm = () => ({ default_docker_repo: $('machine_settings_docker_repo').value });
     saveState.init({
@@ -282,5 +284,50 @@ describe('loadGlobalSettings without a project', () => {
         });
         expect(await window.loadGlobalSettings()).toBe(true);
         expect(saveState.count()).toBe(0);
+    });
+});
+
+describe('saveAll: saved SLURM keys without a form field', () => {
+    beforeEach(() => {
+        window.currentProjectConfig = { hpc: { mem: '8G', exclude_nodes: 'n1', modules: ['a'], environment: { A: '1' } } };
+    });
+
+    it('are kept, while emptied modules and environment are written empty', async () => {
+        type('hpc_mem', '64G');
+        type('hpc_modules', '');
+        type('hpc_environment', '');
+        await saveAll();
+        expect(sentConfig().hpc).toMatchObject({ mem: '64G', exclude_nodes: 'n1', modules: [], environment: {} });
+        expect(window.currentProjectConfig.hpc.exclude_nodes).toBe('n1');
+    });
+});
+
+describe('saving while the project is still loading', () => {
+    it('is refused for Save and for Save & Start', async () => {
+        saveState.suspend();
+        type('machine_settings_docker_repo', 'nipreps/x');
+        await saveAll();
+        expect(await handleSaveAndRun(true)).toBe(false);
+        expect(fetch).not.toHaveBeenCalled();
+        expect(executeNow).not.toHaveBeenCalled();
+        expect(statuses().at(-1)).toContain('still loading');
+    });
+});
+
+describe('getMachineSettingsPayloadFromForm', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../templates/index.html'), 'utf8');
+
+    it('reads the real machine fields', () => {
+        document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+        type('machine_settings_apptainer_folder', ' /containers ');
+        type('machine_settings_docker_tag', '');
+        type('machine_settings_default_jobs', '4');
+        $('machine_settings_allow_docker').checked = true;
+        const payload = realMachinePayload();
+        expect(payload).toMatchObject({
+            default_apptainer_folder: '/containers', default_docker_tag: 'latest',
+            default_jobs: 4, allow_docker: true,
+        });
+        expect(Object.keys(payload)).toHaveLength(10);
     });
 });

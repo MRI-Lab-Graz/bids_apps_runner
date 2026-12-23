@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { loadScript } from './helpers/loadScript.js';
 
 loadScript('save_state.js');
@@ -106,8 +108,51 @@ describe('saveState', () => {
     it('stale restore takes no snapshot', () => {
         saveState.clear();
         expect(saveState.commitUnlessStale(() => true)).toBe(false);
+        expect(btn().textContent).toBe('Loading…');
+    });
+
+    it('an edit made while restoring stays counted', () => {
+        saveState.suspend();
         set('jobs', '2');
+        set('dry', true);   // this run: still not counted
+        set('machine_settings_docker_repo', '');
+        saveState.commitUnlessStale(() => false);
+        expect([...saveState.changed('project')]).toEqual(['jobs']);
+    });
+
+    it('a study picked while restoring counts as a dataset change', () => {
+        document.getElementById('runnerForm').insertAdjacentHTML('beforeend',
+            '<select id="remote_dataset_study"><option value="s">s</option></select>');
+        saveState.suspend();
+        $('remote_dataset_study').dispatchEvent(new Event('change', { bubbles: true }));
+        saveState.commitUnlessStale(() => false);
+        expect([...saveState.changed('project')]).toEqual(['bids_folder']);
+    });
+
+    it('the button is inactive while a loaded project is restoring', () => {
+        saveState.suspend();
+        expect(saveState.loading()).toBe(true);
+        expect(btn().textContent).toBe('Loading…');
+        expect(btn().disabled).toBe(true);
+        saveState.commitUnlessStale(() => false);
+        expect(saveState.loading()).toBe(false);
+        expect(btn().textContent).toBe('Saved');
+    });
+
+    it('nothing is loading without a project', () => {
+        hasProject = false;
+        saveState.suspend();
+        expect(saveState.loading()).toBe(false);
+        expect(btn().disabled).toBe(false);
+    });
+
+    it('a dynamic value of 0 is written, so it counts', () => {
+        $('optionsContainer').innerHTML = `
+            <input type="number" class="dynamic-opt" data-flag="--n" value="">
+            <input type="checkbox" class="dynamic-opt" data-flag="--flag">`;
         expect(saveState.count()).toBe(0);
+        document.querySelector('[data-flag="--n"]').value = '0';
+        expect([...saveState.changed('project')]).toEqual(['--n']);
     });
 
     it('pending SLURM settings count once', () => {
@@ -137,5 +182,30 @@ describe('saveState', () => {
         const checks = saveState.withSaveCheck([]);
         expect(checks.map((c) => c.id)).toEqual(['step2_applied']);
         expect(saveState.withSaveCheck({ checks: [] }).checks).toEqual(checks);
+    });
+});
+
+describe('the real markup of templates/index.html', () => {
+    const html = fs.readFileSync(path.resolve(__dirname, '../templates/index.html'), 'utf8');
+
+    beforeEach(() => {
+        document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+        saveState.clear();
+        saveState.commit('project', saveState.read('project'));
+        saveState.commit('machine', saveState.read('machine'));
+    });
+
+    it('counts the readonly fields that are persisted', () => {
+        expect($('bids_folder').readOnly).toBe(true);
+        $('bids_folder').value = '/data/other';
+        $('output_folder').readOnly = true;   // Auto Paths
+        $('output_folder').value = '/data/other/derivatives';
+        expect([...saveState.changed('project')].sort()).toEqual(['bids_folder', 'output_folder']);
+    });
+
+    it('ignores the display-only fields', () => {
+        ['cohortDatasetIdDisplay', 'remote_dataset_clone_dir', 'machine_settings_machine_id',
+            'machine_settings_resolved_engine'].forEach((id) => { $(id).value = 'x'; });
+        expect(saveState.count()).toBe(0);
     });
 });

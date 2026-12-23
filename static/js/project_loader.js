@@ -1582,7 +1582,7 @@ function selectContainer(ref) {
 
 function onContainerAppChange() {
     _renderContainerVersions(document.getElementById('container_app_select').value);
-    document.getElementById('container_select').dispatchEvent(new Event('change'));
+    document.getElementById('container_select').dispatchEvent(new Event('change', { bubbles: true }));
 }
 
 async function scanContainers(loadToken = null, options = {}) {
@@ -1637,6 +1637,8 @@ async function scanContainers(loadToken = null, options = {}) {
         if (!silent) showStatus('Failed to scan containers.', true);
         scheduleRunnerPreflightRefresh();
         return false;
+    } finally {
+        if (window.saveState) saveState.refresh();
     }
 }
 
@@ -1676,6 +1678,8 @@ async function fetchDockerRepoTags() {
         showStatus('Failed to fetch Docker tags', true);
         tagSelect.innerHTML = '<option value="latest">latest (fallback)</option>';
         scheduleRunnerPreflightRefresh();
+    } finally {
+        if (window.saveState) saveState.refresh();
     }
 }
 
@@ -2080,6 +2084,7 @@ async function fetchAppOptions(loadToken = null, options = {}) {
         endRunnerOptionsLoad('Could not retrieve container options.', true);
     } finally {
         scheduleRunnerPreflightRefresh();
+        if (window.saveState) saveState.refresh();
     }
 }
 
