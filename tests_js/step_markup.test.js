@@ -150,10 +150,11 @@ describe('Run App step markup', () => {
         expect(header.parentElement.children).toHaveLength(1);
         expect(html).not.toContain("#localRunPanel .main-accordion-header");
     });
-    it('keeps #statusAlert outside both run panels', () => {
+    it('shows #statusAlert next to #saveBtn, on every tab', () => {
         const alert = q('#statusAlert');
-        expect(alert.closest('#localRunPanel, #hpcRunPanel')).toBeNull();
-        expect(precedes(alert, q('#runModeChooser'))).toBe(true);
+        expect(alert.closest('.tab-panel')).toBeNull();
+        expect(alert.parentElement).toBe(q('#saveBtn').parentElement);
+        expect(precedes(alert, q('#saveBtn'))).toBe(true);   // grows upward, not over the button
     });
     it('wires the execution target into the step bar and cohort readiness', () => {
         for (const s of ['getClientHpc: hpcChecksForTarget(evaluateHpcPreflight)',

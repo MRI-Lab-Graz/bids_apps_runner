@@ -89,6 +89,14 @@
         return true;
     }
 
+    // These fields were reloaded from disk; other edits and marks stay counted.
+    function rebase(pick) {
+        const old = snapshots.project;
+        if (!old) return;
+        read('project').forEach((v, k) => { if (pick(k)) old.set(k, v); });
+        refresh();
+    }
+
     function clear() { snapshots.project = null; marks.clear(); refresh(); }
 
     function suspend() { snapshots.project = null; refresh(); }
@@ -120,6 +128,6 @@
 
     window.saveState = {
         init(h) { hooks = h; },
-        read, commit, commitUnlessStale, clear, suspend, markChanged, changed, count, projectDirty, isHpcKey, withSaveCheck, refresh,
+        read, commit, commitUnlessStale, rebase, clear, suspend, markChanged, changed, count, projectDirty, isHpcKey, withSaveCheck, refresh,
     };
 })();

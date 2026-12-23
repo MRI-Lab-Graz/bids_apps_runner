@@ -204,7 +204,11 @@ describe('saveAll: what runs', () => {
 
     it('response for a project left behind commits nothing', async () => {
         const save = answers['/save_config'];
-        answers['/save_config'] = (body) => { window.activeProjectLoadToken += 1; return save(body); };
+        answers['/save_config'] = (body) => {
+            window.activeProjectLoadToken += 1;
+            window.lastProjectId = 'p2';
+            return save(body);
+        };
         type('jobs', '4');
         expect(await handleSaveAndRun(true)).toBe(true);
         expect(saveState.count()).toBe(1);
@@ -212,6 +216,52 @@ describe('saveAll: what runs', () => {
         expect(window.lastSavedPath).toBe('');
         expect(executeNow).not.toHaveBeenCalled();
         expect(statuses().at(-1)).toContain('Project saved');
+    });
+});
+
+describe('a preset switch within the project while saving', () => {
+    // The switch bumps the token; its restore fills the SLURM form from the cache.
+    const restoreForm = () => {
+        loadForm(window.currentProjectConfig);
+        saveState.markChanged('preset');
+    };
+    const loadForm = (cfg) => { type('hpc_mem', cfg.hpc.mem); };
+    const saveDuring = async (switchPreset) => {
+        const save = answers['/save_config'];
+        answers['/save_config'] = (body) => {
+            window.activeProjectLoadToken += 1;
+            switchPreset();
+            return save(body);
+        };
+        type('hpc_mem', '64G');
+        await saveAll();
+    };
+    beforeEach(() => { window.updateHpcConfigDetails = vi.fn(loadForm); });
+
+    it('caches the written SLURM settings', async () => {
+        await saveDuring(() => saveState.suspend());   // restore still in flight
+        expect(window.currentProjectConfig.hpc.mem).toBe('64G');
+    });
+
+    it('reloads a form the finished restore filled from the old cache', async () => {
+        await saveDuring(() => {
+            saveState.suspend();
+            restoreForm();
+            saveState.commitUnlessStale(() => false);
+        });
+        expect($('hpc_mem').value).toBe('64G');
+        expect([...saveState.changed('project')]).toEqual(['preset']);   // only the switch itself
+    });
+
+    it('leaves SLURM edits made after the switch, still unsaved', async () => {
+        await saveDuring(() => {
+            restoreForm();
+            saveState.commitUnlessStale(() => false);
+            type('hpc_mem', '16G');
+        });
+        expect($('hpc_mem').value).toBe('16G');
+        expect(window.currentProjectConfig.hpc.mem).toBe('64G');
+        expect(saveState.changed('project').has('hpc_mem')).toBe(true);
     });
 });
 

@@ -10,7 +10,7 @@
 ## HPC
 
 - [ ] Open HPC tab and expand Advanced
-- [ ] Edit SLURM settings and Save Settings to Project
+- [ ] Edit SLURM settings and Save
 - [ ] Confirm hpc section saved in project.json
 
 ## Validation

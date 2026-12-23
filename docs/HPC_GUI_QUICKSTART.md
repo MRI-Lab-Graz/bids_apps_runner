@@ -16,7 +16,7 @@ python prism_app_runner.py
 2. Load a project in Projects.
 3. Open the HPC tab.
 4. Expand Advanced: SLURM Settings.
-5. Edit fields and Save Settings to Project.
+5. Edit fields and click Save.
 6. Run from Run App.
 
 ## Notes

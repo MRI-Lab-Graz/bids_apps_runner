@@ -30,6 +30,15 @@ function _applyPresetAdapter(preset) {
     if (box) box.checked = checked;
 }
 
+// A preset switch restores the SLURM form from the cache, which predates this write.
+function _adoptWrittenHpc(hpc) {
+    currentProjectConfig.hpc = cloneJson(hpc);
+    // Edited since the switch: keep what is on screen, it stays counted.
+    if ([...saveState.changed('project')].some(saveState.isHpcKey)) return;
+    updateHpcConfigDetails(currentProjectConfig);
+    saveState.rebase(saveState.isHpcKey);
+}
+
 async function handleSaveAndRun(shouldRun) {
     if (shouldRun && !ensureProjectLoadedForRun('starting the runner')) {
         return false;
@@ -91,6 +100,7 @@ async function handleSaveAndRun(shouldRun) {
 
     const values = saveState.read('project');   // what this request sends
     const loadToken = activeProjectLoadToken;
+    const projectId = lastProjectId;
     try {
         // If a project is loaded, save to project. Otherwise save as standalone config.
         const savePayload = { filename, config, config_folder };
@@ -110,6 +120,8 @@ async function handleSaveAndRun(shouldRun) {
         }
         // Another project or preset is on screen now: its state is not ours.
         if (loadToken !== activeProjectLoadToken) {
+            const written = resData.project?.config?.hpc;
+            if (hpcSettings && written && projectId === lastProjectId) _adoptWrittenHpc(written);
             showStatus(shouldRun ? `${resData.message}. Run not started: the form changed while saving.` : resData.message);
             return true;
         }

@@ -1035,9 +1035,6 @@
                 <!-- ═══════════════════════════════════════════════════════════
                      EXECUTION  (choose how to run everything specified above)
                 ═══════════════════════════════════════════════════════════ -->
-                <!-- Outside both run panels: one of them is always hidden -->
-                <div id="statusAlert" style="display:none; padding: 15px; margin-bottom: 25px; border-radius: 8px; text-align: center; font-weight: 600;"></div>
-
                 <!-- Hidden by static/js/execution_target.js when the host supports only one mode -->
                 <div id="runModeChooser">
                     <p class="text-muted small mb-3">
@@ -1788,8 +1785,10 @@
         </div>
     </div>
 
-    <!-- One Save button, outside the tab panels; sits above .runner-action-bar. -->
-    <div style="position:fixed; right:1rem; bottom:5rem; z-index:999;">
+    <!-- One Save button and the status message, outside the tab panels so both
+         show on every tab; sits above .runner-action-bar. -->
+    <div style="position:fixed; right:1rem; bottom:5rem; z-index:999; display:flex; flex-direction:column; align-items:flex-end; gap:.5rem;">
+        <div id="statusAlert" style="display:none; max-width:24rem; padding: 15px; border-radius: 8px; text-align: center; font-weight: 600;"></div>
         <button type="button" id="saveBtn" class="btn btn-accent shadow" onclick="saveAll()">Save</button>
     </div>
 

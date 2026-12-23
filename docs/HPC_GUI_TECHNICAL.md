@@ -15,7 +15,7 @@ Key functions:
 - updateHpcConfigDetails(config)
 - loadHpcSettingsToForm(hpc)
 - getHpcSettingsFromForm()
-- saveHPCSettings()
+- saveAll() (static/js/save_actions.js)
 - resetHPCSettings()
 - toggleHPCPreview()
 - generateSLURMScriptPreview(hpc, container)
