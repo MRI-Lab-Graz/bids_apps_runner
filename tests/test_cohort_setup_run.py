@@ -73,7 +73,7 @@ def ssh_log(tmp_path):
 def run_setup(tmp_path, server, url, base_env):
     shutil.copytree(SCRIPTS, tmp_path / "scripts")
 
-    def run(datasets, *args, env=None):
+    def run(datasets, *args, env=None, input_tpl=None, output_tpl=None):
         for ds in datasets:
             study = server / ds
             if not (study / ".git").exists():
@@ -91,8 +91,8 @@ def run_setup(tmp_path, server, url, base_env):
                 "log_dir": str(tmp_path / "logs"),
             },
             "datalad": {
-                "input_url_template": str(tmp_path / "raw" / "{dataset_id}"),
-                "output_url_template": url("{dataset_id}"),
+                "input_url_template": input_tpl or str(tmp_path / "raw" / "{dataset_id}"),
+                "output_url_template": output_tpl or url("{dataset_id}"),
             },
             "bids_app": {"app_name": "app"},
             "datasets": datasets,
@@ -115,12 +115,21 @@ def break_server(server, base_env):
     return brk
 
 
-def test_success_writes_marker(run_setup, marker, url):
+def git_out(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def test_success_writes_marker(run_setup, marker, url, server):
     result = run_setup(["a"])
     assert result.returncode == 0, result.stdout + result.stderr
     date, output_url = marker("a").read_text().splitlines()
     assert len(date) == 10 and date[4] == date[7] == "-"
     assert output_url == url("a")
+    study = server / "a"
+    assert "derivatives/app" in git_out(study, "show", "derivatives:.gitmodules")
+    assert git_out(study, "symbolic-ref", "--short", "HEAD") == "master"
 
 
 def test_one_failure_exits_nonzero_and_others_complete(run_setup, marker):
@@ -143,3 +152,49 @@ def test_dry_run_touches_nothing(run_setup, marker, ssh_log):
     calls = len(ssh_log())
     assert run_setup(["a"], "--dry-run").returncode == 0
     assert marker("a").read_text() == before and len(ssh_log()) == calls
+
+
+def test_dry_run_on_a_new_dataset_writes_no_marker(run_setup, marker, ssh_log):
+    result = run_setup(["a"], "--dry-run")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not marker("a").exists() and ssh_log() == []
+
+
+def test_failed_registration_fails_the_dataset(run_setup, marker, server):
+    run_setup(["a"])
+    study = server / "b"
+    run_setup(["b"], "--dry-run")  # creates the study repo only
+    hook = study / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    result = run_setup(["b", "a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert not marker("b").exists() and marker("a").exists()
+
+
+def test_failed_push_setting_fails_the_dataset(run_setup, marker, server):
+    run_setup(["a"])
+    (server / "a" / "derivatives" / "app" / ".git" / "config.lock").touch()
+    result = run_setup(["a"])
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert not marker("a").exists()
+
+
+def test_ssh_input_url_is_the_registration_fallback(
+    run_setup, tmp_path, server, base_env, ssh_log
+):
+    study = tmp_path / "raw" / "a"
+    for repo in (study, study / "derivatives" / "app"):
+        subprocess.run(["git", "init", "-q", "-b", "master", str(repo)], check=True, env=base_env)
+        subprocess.run(
+            ["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"],
+            check=True, env=base_env,
+        )
+    result = run_setup(
+        ["a"],
+        input_tpl=f"ssh://fakehost{tmp_path}/raw/{{dataset_id}}",
+        output_tpl=f"ssh://fakehost{server}/{{dataset_id}}/app_out",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(line.startswith(f"fakehost bash -s -- {study} app") for line in ssh_log())
+    assert "derivatives/app" in git_out(study, "show", "derivatives:.gitmodules")

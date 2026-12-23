@@ -798,7 +798,7 @@ cmd_setup() {
         # except this one lives server-side, so it needs its own ssh call.
         run ssh "$ssh_host" \
             "git -C '${remote_path}' config receive.denyCurrentBranch updateInstead" \
-            || warn "[$DS] Could not set receive.denyCurrentBranch=updateInstead on server repo"
+            || { warn "[$DS] Could not set receive.denyCurrentBranch=updateInstead on server repo – skipping"; failed=$((failed + 1)); continue; }
 
         # 2b. Register the output dataset as a subdataset of the INPUT dataset
         #    on the server, confined to a "derivatives" branch of the input
@@ -817,12 +817,16 @@ cmd_setup() {
         if [[ "$remote_path" == */derivatives/* ]]; then
             reg_host="$ssh_host"
             reg_path="${remote_path%/derivatives/*}"
+        elif [[ "$input_url" == ssh://* ]]; then
+            local input_server_path="${input_url#ssh://}"
+            reg_host="${input_server_path%%/*}"
+            reg_path="/${input_server_path#*/}"
         else
             reg_host="${input_url%%:*}"
             reg_path="${input_url#*:}"
         fi
         run ssh "$reg_host" bash -s -- "$reg_path" "$APP_NAME" "$REMOTE_BIN" <<'REMOTE_SCRIPT' \
-            || warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on input dataset (may already be registered)"
+            || { warn "[$DS] Could not register ${APP_NAME} derivatives subdataset on the study dataset – skipping"; failed=$((failed + 1)); continue; }
 set -e
 cd "$1"
 app_name="$2"
