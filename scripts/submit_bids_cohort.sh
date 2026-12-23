@@ -113,6 +113,9 @@ source "${SCRIPT_DIR}/lib_prefetch.sh"
 # shellcheck source=lib_annex_paths.sh
 source "${SCRIPT_DIR}/lib_annex_paths.sh"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
+# The repo's own datalad/git-annex wherever this runs: a user-level datalad
+# may be broken on some compute nodes.
+[[ -d "${REPO_DIR}/.datalad-slurm-venv/bin" ]] && export PATH="${REPO_DIR}/.datalad-slurm-venv/bin:$PATH"
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
 CONFIG="${REPO_DIR}/configs/cohort_hpc_example.json"

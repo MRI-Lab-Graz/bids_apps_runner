@@ -44,3 +44,45 @@ storage_guard() {
         waited=$(( waited + pause ))
     done
 }
+
+# run_guarded DIR CMD...  run CMD, probing the filesystem every
+# ANNEX_STORAGE_SAMPLE seconds (default 30) while it works. A slow probe
+# freezes CMD's whole process group (SIGSTOP: it stops doing I/O but keeps its
+# place); a good one resumes it. If it stays slow past ANNEX_STORAGE_WAIT_MAX
+# the work is terminated (returns 1; a re-run resumes). Otherwise returns CMD's
+# own exit code.
+run_guarded() {
+    local dir="$1"; shift
+    local sample="${ANNEX_STORAGE_SAMPLE:-30}" max="${ANNEX_STORAGE_MAX_MS:-1000}"
+    local pause="${ANNEX_STORAGE_PAUSE:-60}" limit="${ANNEX_STORAGE_WAIT_MAX:-1800}"
+    local pid ms rc frozen=0 waited=0 t
+    set -m; "$@" & pid=$!; set +m      # own process group: pgid == pid
+    while kill -0 "$pid" 2>/dev/null; do
+        for (( t = 0; t < (frozen ? pause : sample); t++ )); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+        done
+        kill -0 "$pid" 2>/dev/null || break
+        if ms=$(_storage_probe_ms "$dir") && (( ms <= max )); then
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] storage probe: ${ms} ms"
+            if (( frozen )); then
+                echo "[$(date '+%Y-%m-%d %H:%M:%S')] storage recovered -- resuming"
+                kill -CONT -- "-$pid" 2>/dev/null; frozen=0; waited=0
+            fi
+            continue
+        fi
+        if (( ! frozen )); then
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] storage probe: ${ms:-no answer} ms (limit ${max}) -- pausing the work"
+            kill -STOP -- "-$pid" 2>/dev/null; frozen=1
+        fi
+        waited=$(( waited + pause ))
+        if (( waited >= limit )); then
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] storage still slow after ${waited}s -- giving up, re-run to resume" >&2
+            kill -CONT -- "-$pid" 2>/dev/null; kill -TERM -- "-$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 1
+        fi
+    done
+    wait "$pid"; rc=$?
+    return "$rc"
+}
