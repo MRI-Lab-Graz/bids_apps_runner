@@ -330,6 +330,16 @@ describe('toggleCohortPanel', () => {
 });
 
 describe('_cohortSetDone', () => {
+    it('re-reads cohort readiness at once, after reporting the job', () => {
+        const calls = [];
+        window.step5Flow = { jobDone: () => calls.push('jobDone') };
+        window.stepBar = { panels: { cohort: { refresh: () => calls.push('refresh') } } };
+        _cohortSetDone('completed', 'setup');
+        expect(calls).toEqual(['jobDone', 'refresh']);
+        delete window.stepBar;
+        delete window.step5Flow;
+    });
+
     it('shows the final status without throwing (no leftover open-jobs call)', () => {
         expect(() => _cohortSetDone('completed', 'submit')).not.toThrow();
         expect(document.getElementById('cohortBadge').textContent).toBe('completed');

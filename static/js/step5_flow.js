@@ -80,7 +80,14 @@
     }
 
     function setReadiness(data, params) {
-      readiness = { key: keyOf(params || {}), data: data };
+      var key = keyOf(params || {});
+      readiness = { key: key, data: data };
+      // Once readiness reports the marker, it replaces a completed Setup job.
+      var mine = jobs[key];
+      if (mine && mine.setup && mine.setup.status === 'completed' &&
+          ((data && data.checks) || []).some(function (c) { return c.id === 'setup_done'; })) {
+        delete mine.setup;
+      }
       refresh();
     }
 

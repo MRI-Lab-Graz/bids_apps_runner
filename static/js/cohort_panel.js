@@ -300,6 +300,8 @@ function _cohortSetDone(status, command) {
     badge.textContent = status;
     msg.textContent   = `${command} finished`;
     window.step5Flow?.jobDone(status);
+    // Now, not at the next poll; also discards an answer requested mid-job.
+    window.stepBar?.panels?.cohort?.refresh();
 }
 
 async function runCohort(command) {

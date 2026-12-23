@@ -85,6 +85,20 @@ describe('initStep5Flow', () => {
         expect(badge('setup').textContent).toBe('done');
     });
 
+    it('lets a later marker answer replace a completed setup job', () => {
+        const answer = (ok) => flow.setReadiness(
+            { ready: false, checks: [{ id: 'setup_done', ok, blocking: false }] }, params);
+        flow.jobStarted('setup', {}); flow.jobDone('completed');
+        flow.setReadiness({ ready: false, checks: [] }, params);
+        expect(badge('setup').textContent).toBe('done');   // no answer: keep the job
+        answer(false);
+        expect(badge('setup').textContent).toBe('not done');
+        expect(badge('status').textContent).toBe('setup completed');
+        flow.jobStarted('setup', {}); flow.jobDone('failed');
+        answer(true);
+        expect(badge('setup').textContent).toBe('failed');
+    });
+
     it('keeps jobs per project', () => {
         flow.jobStarted('setup', {}); flow.jobDone('completed');
         expect(badge('setup').textContent).toBe('done');
