@@ -765,6 +765,7 @@ async function loadProjectFromPath() {
         }
 
         await applyProjectData(project, project.id || null);
+        switchTab('runnerTab', document.getElementById('tabRunnerBtn'));
         loadRecentProjects();
     } catch (e) {
         showStatus('Failed to load project: ' + e.message, true);
@@ -838,6 +839,7 @@ async function loadProjectAndSwitch(projectId) {
         }
 
         await applyProjectData(project, projectId);
+        switchTab('runnerTab', document.getElementById('tabRunnerBtn'));
         await loadRecentProjects();
         showStatus(`Switched to project: ${project.name || project.id || projectId}`);
     } catch (e) {
