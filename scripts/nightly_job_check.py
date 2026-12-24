@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Nightly check of recorded cohort jobs: report, and retry failed tasks once.
+"""Nightly check of recorded cohort jobs: report, and retry what failed.
+
+Failed tasks, or a failed finish job, are resubmitted up to MAX_RETRIES times,
+one attempt per night.
 
 Reads the records job_record.py wrote at submit time. Only talks to sacct,
 squeue and sbatch (plus annex_schedule_batch to unlock before a bids retry),
@@ -24,6 +27,7 @@ from job_record import records_root, save_json
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 WAIT_MENTION_DAYS = 7
+MAX_RETRIES = 3
 MAX_MEM_MB = 128 * 1024
 MAX_TIME_S = 20 * 24 * 3600  # the partition limit
 ACTIVE = {"PENDING", "RUNNING", "COMPLETING", "CONFIGURING", "REQUEUED", "SUSPENDED", "RESIZING"}
@@ -32,7 +36,7 @@ RETRYABLE = {"FAILED", "NODE_FAIL", "OUT_OF_MEMORY", "TIMEOUT"}
 
 @dataclass
 class Action:
-    kind: str  # wait | done | retry | needs_you
+    kind: str  # wait | done | retry | finish | needs_you
     text: str
     indices: list[int] = field(default_factory=list)
     mem_factor: int = 1
@@ -91,12 +95,21 @@ def assess(record: dict, states: dict[int, str] | None, finish_state: str | None
     failed = sorted(i for i, s in states.items() if s in RETRYABLE)
     odd = sorted({s for s in states.values() if s not in RETRYABLE and s != "COMPLETED"})
     counts = ", ".join(f"{sum(v == s for v in states.values())} {s}" for s in sorted(set(states.values())))
+    previous = record["retry"]
+    # A retry without a finish job means submitting it broke down: its array id
+    # may be the launcher's, so its task states say nothing about the subjects.
+    broken = previous is not None and previous.get("finish_id", "none") == "none"
+    tries = 0 if previous is None else record.get("retries", 1)
     if not failed and not odd:
         if finish_state == "COMPLETED":
             return Action("done", f"all {len(states)} tasks succeeded")
-        return Action("needs_you", f"all tasks succeeded but the finish job is {finish_state or 'unknown'}")
-    if record["retry"] is not None:
-        return Action("needs_you", f"already retried once, still failing ({counts})")
+        text = f"all tasks succeeded but the finish job is {finish_state or 'unknown'}"
+        # Already reported ones have been left to a person; do not revive them.
+        if finish_state not in RETRYABLE or broken or tries >= MAX_RETRIES or record.get("reported", 0):
+            return Action("needs_you", text)
+        return Action("wait", f"{text}; waiting, the dataset has other jobs queued") if busy else Action("finish", text)
+    if broken or tries >= MAX_RETRIES:
+        return Action("needs_you", f"retried {tries} time(s), still failing ({counts})")
     if odd:
         return Action("needs_you", f"not retrying tasks in state {', '.join(odd)} ({counts})")
     if busy:
@@ -147,7 +160,7 @@ def _assess_one(record: dict, subjects: list[str], loaded: list, queued: list | 
         original = finish if record["retry"] is None else task_states(record["finish_id"])
         state = original.get(0) if original else None
         record["stalled"] = state is not None and state not in ACTIVE | {"COMPLETED"}
-    if action.kind in ("retry", "needs_you"):
+    if action.kind in ("retry", "finish", "needs_you"):
         # A later submission (by hand or not) that covers what failed here
         # takes over; the next batch covers other subjects and does not.
         lines = [subjects[i] for i in action.indices if i < len(subjects)] or subjects
@@ -160,6 +173,8 @@ def _assess_one(record: dict, subjects: list[str], loaded: list, queued: list | 
     chain = "the original finish job failed, so the batch chain is stalled (next batch not submitted)"
     if record.get("stalled") and action.kind in ("done", "needs_you"):
         return Action("needs_you", f"{action.text}; {chain}")
+    if record.get("stalled") and action.kind == "finish":
+        action.text += f"; {chain}"
     days = (datetime.now() - datetime.fromisoformat(record["submitted"])).days
     if action.kind == "wait" and days >= WAIT_MENTION_DAYS:
         return Action("wait", f"still waiting after {days} days: {action.text}")
@@ -229,9 +244,17 @@ def _bids_launcher(record_dir: Path, record: dict, indices: list[int], script: P
     partition = re.search(r"^#SBATCH --partition=\S+$", script.read_text(), re.M)
     q = shlex.quote
     finish = record_dir / "finish.sh"
+    concat = record_dir / "concat.sh"
+    # The same unlock scope as the original submit of each kind.
+    scope = "--extra subregion_results" if record["kind"] == "subregions" else "--root-files"
+    after = '"$array"'
     set_ids = (f"python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from job_record import set_retry; "
                f"set_retry(*sys.argv[2:])' {q(str(SCRIPT_DIR))} {q(str(record_dir))}")
     launcher = record_dir / "launch.sh"
+    concat_lines = []
+    if concat.exists():
+        concat_lines = [f'concat=$(sbatch --parsable --dependency=afterany:"$array" {q(str(concat))})']
+        after = '"${concat%%;*}"'
     launcher.write_text("\n".join([
         "#!/bin/bash",
         f"#SBATCH --job-name=retry_{record['dataset']}",
@@ -241,17 +264,22 @@ def _bids_launcher(record_dir: Path, record: dict, indices: list[int], script: P
         f"#SBATCH --output={record_dir}/launch-%j.out",
         "set -euo pipefail",
         f"source {q(str(SCRIPT_DIR / 'lib_annex_paths.sh'))}",
-        f"array=$(annex_schedule_batch {q(record['output_path'])} {q(str(names))} {q(str(script))} --root-files)",
+        f"array=$(annex_schedule_batch {q(record['output_path'])} {q(str(names))} {q(str(script))} {scope})",
         f'{set_ids} "$array" none',
-        f'finish=$(sbatch --parsable --dependency=afterany:"$array" {q(str(finish))})',
+        *concat_lines,
+        f'finish=$(sbatch --parsable --dependency=afterany:{after} {q(str(finish))})',
         f'{set_ids} "$array" "${{finish%%;*}}"',
     ]) + "\n")
     return launcher
 
 
 def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tuple[str, str]:
-    """Resubmit the failed indices plus a new finish job. Marked in the record
-    BEFORE sbatch: a crash may lose a retry, never cause a second one."""
+    """Resubmit the failed indices plus a new finish job, or only the finish
+    job. Marked in the record BEFORE sbatch: a crash may lose a retry, never
+    submit one twice."""
+    tries = 0 if record["retry"] is None else record.get("retries", 1)
+    if action.kind == "finish":
+        return _rerun_finish(record_dir, record, tries, dry_run)
     script = record_dir / "retry.sh"
     text = scale_script((record_dir / "array.sh").read_text(), action.indices,
                         action.mem_factor, action.time_factor)
@@ -261,9 +289,9 @@ def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tupl
         return "DRY", "DRY"
     script.write_text(text)
     script.chmod(0o755)
-    record["retry"] = {}
+    record["retry"], record["retries"] = {}, tries + 1
     save_json(record_dir / "record.json", record)
-    if record["kind"] == "bids":
+    if record["kind"] in ("bids", "subregions"):
         # The launcher replaces these ids with the real array and finish jobs.
         launcher = _sbatch([str(_bids_launcher(record_dir, record, action.indices, script))])
         record["retry"] = {"array_id": launcher, "finish_id": "none"}
@@ -274,6 +302,23 @@ def retry(record_dir: Path, record: dict, action: Action, dry_run: bool) -> tupl
     record["retry"] = {"array_id": array_id, "finish_id": "none"}
     save_json(record_dir / "record.json", record)
     record["retry"]["finish_id"] = _sbatch([f"--dependency=afterany:{array_id}", finish])
+    save_json(record_dir / "record.json", record)
+    return array_id, record["retry"]["finish_id"]
+
+
+def _rerun_finish(record_dir: Path, record: dict, tries: int, dry_run: bool) -> tuple[str, str]:
+    script = record_dir / "finish_retry.sh"
+    array_id = (record["retry"] or record).get("array_id", record["array_id"])
+    if dry_run:
+        print(f"would sbatch {script}")
+        return array_id, "DRY"
+    # Its dependency is on a job long gone, which sbatch would reject.
+    text = re.sub(r"^#SBATCH --dependency=.*\n", "", (record_dir / "finish.sh").read_text(), flags=re.M)
+    script.write_text(text)
+    script.chmod(0o755)
+    record["retry"], record["retries"] = {}, tries + 1
+    save_json(record_dir / "record.json", record)
+    record["retry"] = {"array_id": array_id, "finish_id": _sbatch([str(script)])}
     save_json(record_dir / "record.json", record)
     return array_id, record["retry"]["finish_id"]
 
@@ -308,13 +353,14 @@ def check(root: Path, dry_run: bool) -> str:
             sections["Needs you"].append(action.text)
             continue
         label = f"{record['kind']} {record['dataset']} (job {record['array_id']}): {action.text}"
-        if action.kind == "retry":
+        if action.kind in ("retry", "finish"):
             if retried & {record["dataset"], record["output_path"]}:
                 continue
             retried |= {record["dataset"], record["output_path"]}
             try:
-                array_id, _ = retry(record_dir, record, action, dry_run)
-                sections["Retried"].append(f"{label} -> job {array_id}")
+                array_id, finish_id = retry(record_dir, record, action, dry_run)
+                job = finish_id if action.kind == "finish" else array_id
+                sections["Retried"].append(f"{label} -> job {job}")
             except Exception as error:
                 sections["Needs you"].append(f"{label}; retry failed: {error}")
             continue  # a failed retry is picked up as needs-you from tomorrow

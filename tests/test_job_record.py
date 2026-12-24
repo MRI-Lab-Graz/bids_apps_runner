@@ -65,3 +65,16 @@ def test_cli_writes_under_env_root(tmp_path, monkeypatch):
 def test_record_remembers_whether_a_next_batch_was_chained(tmp_path):
     _, rec = _write(tmp_path)
     assert json.loads((rec / "record.json").read_text())["has_next"] is True
+
+
+def test_subregion_record_keeps_the_concat_script(tmp_path, monkeypatch):
+    monkeypatch.setenv("PRISM_JOB_RECORDS", str(tmp_path / "env"))
+    orig, array, finish = _make(tmp_path)
+    concat = tmp_path / "concat.sh"
+    concat.write_text(f"#!/bin/bash\n--timepoint-list '{orig}'\n")
+    assert job_record.main(["--kind", "subregions", "--dataset", "ds1", "--array-id", "7",
+                            "--finish-id", "8", "--array-script", str(array), "--finish-script",
+                            str(finish), "--subject-list", str(orig), "--output-path", "/o",
+                            "--concat-script", str(concat)]) == 0
+    copy = tmp_path / "env" / "7" / "concat.sh"
+    assert str(tmp_path / "env" / "7" / "subjects.txt") in copy.read_text()

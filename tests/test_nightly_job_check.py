@@ -95,7 +95,9 @@ def make_record(tmp_path, array_id="11", subjects=("a", "b"), kind="connectoflow
     ({0: "TIMEOUT"}, "FAILED", "retry", [0], 1, 2),
     ({0: "CANCELLED"}, "COMPLETED", "needs_you", [], 1, 1),
     ({0: "PREEMPTED"}, "COMPLETED", "needs_you", [], 1, 1),
-    ({0: "COMPLETED"}, "FAILED", "needs_you", [], 1, 1),
+    ({0: "COMPLETED"}, "FAILED", "finish", [], 1, 1),
+    ({0: "COMPLETED"}, "TIMEOUT", "finish", [], 1, 1),
+    ({0: "COMPLETED"}, "CANCELLED", "needs_you", [], 1, 1),
 ])
 def test_assess_table(states, finish, kind, idx, mem, time):
     a = nc.assess({"retry": None, "kind": "connectoflow"}, states, finish, busy=False)
@@ -402,3 +404,65 @@ def test_a_job_waiting_for_over_a_week_is_mentioned(tmp_path, slurm, notes):
     slurm.set(jobs={"11": ["11_0|PENDING"], "12": ["12|PENDING"]})
     nc.main([])
     assert "waiting" in notes()[0] and _record_json(rec)["closed"] is False
+
+
+# --- unattended runs: several retries, save-job reruns, subregion jobs ---
+
+_RETRIED = {"array_id": "901", "finish_id": "902"}
+
+
+@pytest.mark.parametrize("retries,kind", [(1, "retry"), (2, "retry"), (3, "needs_you")])
+def test_a_failing_job_is_retried_up_to_three_times(retries, kind):
+    record = {"retry": _RETRIED, "retries": retries, "kind": "connectoflow"}
+    assert nc.assess(record, {0: "FAILED"}, "COMPLETED", busy=False).kind == kind
+
+
+def test_a_failed_retry_launcher_is_not_mistaken_for_task_zero():
+    record = {"retry": {"array_id": "901", "finish_id": "none"}, "retries": 1, "kind": "bids"}
+    assert nc.assess(record, {0: "FAILED"}, None, busy=False).kind == "needs_you"
+
+
+def test_an_already_reported_finish_failure_is_left_alone():
+    record = {"retry": None, "reported": 2, "kind": "bids"}
+    assert nc.assess(record, {0: "COMPLETED"}, "FAILED", busy=False).kind == "needs_you"
+
+
+def test_a_failed_finish_job_is_rerun_without_its_old_dependency(tmp_path, slurm, notes):
+    rec = make_record(tmp_path)
+    slurm.set(jobs={"11": ["11_0|COMPLETED", "11_1|COMPLETED"], "12": ["12|FAILED"]})
+    nc.main([])
+    (call,) = slurm.calls("sbatch")
+    assert call.endswith(str(rec / "finish_retry.sh"))
+    assert "--dependency" not in (rec / "finish_retry.sh").read_text()
+    assert _record_json(rec)["retry"] == {"array_id": "11", "finish_id": "901"}
+    assert _record_json(rec)["retries"] == 1
+    assert "Retried" in notes()[0]
+
+
+def test_retries_are_counted(tmp_path, slurm, notes):
+    rec = make_record(tmp_path)
+    slurm.set(jobs=_failed("11"))
+    nc.main([])
+    ids = _record_json(rec)["retry"]
+    slurm.set(jobs={ids["array_id"]: [f"{ids['array_id']}_0|FAILED"],
+                    ids["finish_id"]: [f"{ids['finish_id']}|COMPLETED"]})
+    nc.main([])
+    assert _record_json(rec)["retries"] == 2 and len(slurm.calls("sbatch")) == 4
+
+
+def test_subregion_retry_unlocks_results_dir_and_reruns_concat(tmp_path, slurm, monkeypatch):
+    rec, record = _setup_retry(tmp_path, slurm, monkeypatch, kind="subregions")
+    for name in ("sub-b", "subregion_results"):
+        (tmp_path / "output" / name).mkdir()
+    (rec / "concat.sh").write_text("#!/bin/bash\n#SBATCH --dependency=afterany:11\necho\n")
+    seen = tmp_path / "unlock_args"
+    tool = tmp_path / "fake-schedule"
+    tool.write_text(f"#!/bin/sh\necho \"$@\" > '{seen}'\necho 555\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("ANNEX_SLURM_SCHEDULE", str(tool))
+    nc.retry(rec, record, nc.Action("retry", "x", [1]), dry_run=False)
+    subprocess.run(["bash", str(rec / "launch.sh")], check=True, capture_output=True)
+    assert "-o subregion_results " in seen.read_text()
+    concat_call, finish_call = slurm.calls("sbatch")[-2:]
+    assert "--dependency=afterany:555" in concat_call and concat_call.endswith(str(rec / "concat.sh"))
+    assert "--dependency=afterany:902" in finish_call

@@ -40,14 +40,17 @@ def set_retry(record_dir: str, array_id: str, finish_id: str) -> None:
 
 def write_record(kind: str, dataset: str, array_id: str, finish_id: str, array_script: Path,
                  finish_script: Path, subject_list: Path, output_path: str,
-                 root: Path | None = None) -> Path:
+                 root: Path | None = None, concat_script: Path | None = None) -> Path:
     rec = (root or records_root()) / array_id
     rec.mkdir(parents=True, exist_ok=True)
     subjects = rec / "subjects.txt"
     subjects.write_text(Path(subject_list).read_text())
     # Remembered before the block is cut: a failed finish job stalls the chain.
     has_next = "_continue-batch" in Path(finish_script).read_text()
-    for name, source in (("array.sh", array_script), ("finish.sh", finish_script)):
+    scripts = [("array.sh", array_script), ("finish.sh", finish_script)]
+    if concat_script:
+        scripts.append(("concat.sh", concat_script))
+    for name, source in scripts:
         text = Path(source).read_text().replace(str(subject_list), str(subjects))
         if name == "finish.sh":
             text = _NODELIST.sub("", _CONTINUE_BLOCK.sub("", text))
@@ -65,13 +68,15 @@ def write_record(kind: str, dataset: str, array_id: str, finish_id: str, array_s
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--kind", required=True, choices=["bids", "connectoflow"])
+    p.add_argument("--kind", required=True, choices=["bids", "subregions", "connectoflow"])
     for flag in ("--dataset", "--array-id", "--finish-id", "--array-script",
                  "--finish-script", "--subject-list", "--output-path"):
         p.add_argument(flag, required=True)
+    p.add_argument("--concat-script")
     a = p.parse_args(argv)
     write_record(a.kind, a.dataset, a.array_id, a.finish_id, Path(a.array_script),
-                 Path(a.finish_script), Path(a.subject_list), a.output_path)
+                 Path(a.finish_script), Path(a.subject_list), a.output_path,
+                 concat_script=a.concat_script and Path(a.concat_script))
     return 0
 
 
