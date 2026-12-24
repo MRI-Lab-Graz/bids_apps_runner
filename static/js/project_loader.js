@@ -525,6 +525,13 @@ function applyMachineSettingsToRunnerForm(options = {}) {
     const defaultTmpFolder = (effective.default_tmp_folder || '').trim();
     const defaultTemplateflowDir = (effective.default_templateflow_dir || '').trim();
 
+    // What the load fills in is not in the project file: count it as unsaved.
+    // Only fields the project's engine saves, or the other engine's hidden
+    // fields would count again after every save.
+    const projectFields = [tmpFolderEl, document.getElementById('templateflow_dir'),
+        ...(engineEl.value === 'docker' ? [dockerRepoEl, dockerTagEl] : [apptainerFolderEl])];
+    const emptyBefore = projectFields.filter((el) => el && !(el.value || '').trim());
+
     if (!fillOnlyEmpty || !(jobsEl.value || '').trim()) {
         jobsEl.value = String(effective.default_jobs || 1);
     }
@@ -559,6 +566,7 @@ function applyMachineSettingsToRunnerForm(options = {}) {
                 apptainerSelectEl.value = defaultApptainerImage;
             }
             updateFetchHelpBtnVisibility();
+            if (fillOnlyEmpty && window.saveState && engineEl.value !== 'docker') saveState.edited(apptainerSelectEl);
         }
     } else if (resolvedEngine === 'docker') {
         if (!fillOnlyEmpty || !(dockerRepoEl.value || '').trim()) {
@@ -606,6 +614,10 @@ function applyMachineSettingsToRunnerForm(options = {}) {
             }
             buildDockerTagEl.value = defaultTag;
         }
+    }
+
+    if (fillOnlyEmpty && window.saveState) {
+        emptyBefore.filter((el) => (el.value || '').trim()).forEach((el) => saveState.edited(el));
     }
 
     toggleEngineFields();
@@ -1325,6 +1337,8 @@ async function applyProjectData(project, projectIdOverride) {
             if (containerPath) {
                 const folder = containerPath.substring(0, containerPath.lastIndexOf('/'));
                 document.getElementById('container_folder').value = folder;
+            } else {
+                document.getElementById('container_folder').value = '';
             }
         }
 

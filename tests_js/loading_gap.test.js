@@ -264,3 +264,33 @@ describe("a project's own TemplateFlow folder", () => {
         expect(fill('/project/tf')).toBe('/machine/tf');
     });
 });
+
+// A project without a setting gets the machine default on screen; the file does not have it.
+describe('defaults the load fills in count as unsaved', () => {
+    const effective = {
+        default_tmp_folder: '/m/tmp', default_templateflow_dir: '/m/tf',
+        default_apptainer_container: '/m/c/app.sif', default_docker_repo: 'm/repo',
+    };
+    const load = (engine, saved = {}) => {
+        window.globalMachineSettings = { effective: { ...effective, resolved_container_engine: engine } };
+        $('container_engine').value = engine;
+        window.currentContainerPath = saved.container || '';
+        for (const id of ['tmp_folder', 'templateflow_dir', 'container_folder']) $(id).value = saved[id] || '';
+        applyMachineSettingsToRunnerForm({ silent: true, fillOnlyEmpty: true });
+        return counted().sort();
+    };
+
+    it('apptainer', () => {
+        expect(load('apptainer')).toEqual(['container_folder', 'container_select', 'templateflow_dir', 'tmp_folder']);
+    });
+    it('docker, without the apptainer fields', () => {
+        $('container_docker_repo').value = '';
+        const got = load('docker');
+        expect(got).toContain('container_docker_repo');
+        expect(got).not.toContain('container_folder');
+    });
+    it('saved settings stay Saved', () => {
+        const saved = { tmp_folder: '/p/tmp', templateflow_dir: '/p/tf', container_folder: '/p', container: '/p/x.sif' };
+        expect(load('apptainer', saved)).toEqual([]);
+    });
+});
