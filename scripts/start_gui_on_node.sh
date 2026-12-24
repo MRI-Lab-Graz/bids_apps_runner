@@ -1,7 +1,8 @@
 #!/bin/bash
 # Run the GUI on a compute node (never on the login node).
 # Inside an existing allocation it just starts the GUI; otherwise it opens an
-# interactive srun and starts the GUI there. Env: PRISM_COMPUTE_PARTITION,
+# interactive srun and starts the GUI there, relaying a login-node port to it
+# (scripts/gui_relay.py). Env: PRISM_COMPUTE_PARTITION,
 # PRISM_GUI_TIME (default 08:00:00), PRISM_LOGIN_HOST.
 set -euo pipefail
 
@@ -22,4 +23,6 @@ args=(--pty)
 args+=(--cpus-per-task=2 --mem=4G "--time=${PRISM_GUI_TIME:-08:00:00}"
        "--export=ALL,PRISM_GUI_ON_NODE=1,PRISM_LOGIN_HOST=${PRISM_LOGIN_HOST:-$(hostname)}")
 
-exec srun "${args[@]}" bash -c 'export PRISM_GUI_HOST=$(hostname); exec "$0"' "$REPO/start_gui.sh"
+# The relay runs srun as its child, so it lives exactly as long as the job and
+# a plain `localhost:<port>` forward reaches whichever node the GUI got.
+exec python3 "$REPO/scripts/gui_relay.py" srun "${args[@]}" bash -c 'export PRISM_GUI_HOST=$(hostname); exec "$0"' "$REPO/start_gui.sh"

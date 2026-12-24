@@ -60,7 +60,7 @@ from gui.gui_utility_routes import (
     COHORT_LOG_BASE_DIR,
 )
 from gui.site_config import datalad_url_templates, pick_data_dir
-from gui_node import format_tunnel_recipe, gui_on_node
+from gui_node import announce_to_relay, format_tunnel_recipe, gui_on_node
 from gui.gui_security import (
     host_is_allowed as _host_is_allowed,
     is_loopback_host as _is_loopback_host,
@@ -1799,11 +1799,17 @@ if __name__ == "__main__":
 
     display_host = "localhost" if _is_loopback_host(host) else host
 
+    # Under gui_relay.py the browser talks to the login node's localhost.
+    relay_port = announce_to_relay(socket.gethostname(), port) if gui_on_node() else ""
+    shown_port = relay_port or port
+    if relay_port:
+        display_host = "localhost"
+
     print(f"🌐 Starting BIDS App Runner GUI v{__version__}")
-    url = f"http://{display_host}:{port}/?token={GUI_AUTH_TOKEN}"
+    url = f"http://{display_host}:{shown_port}/?token={GUI_AUTH_TOKEN}"
     print(f"🔗 Open in browser: {url}")
     print("   (the token is required: other users on this host share 127.0.0.1)")
-    print(f"   (VS Code: use the PORTS panel → globe icon next to port {port})")
+    print(f"   (VS Code: use the PORTS panel → globe icon next to port {shown_port})")
     print("💡 Press Ctrl+C to stop the server\n")
     print(f"🚀 Running with Waitress server on {host}:{port}", flush=True)
     if GUI_LOGIN_ENABLED:
@@ -1826,7 +1832,7 @@ if __name__ == "__main__":
             flush=True,
         )
 
-    if gui_on_node():
+    if gui_on_node() and not relay_port:
         print(
             format_tunnel_recipe(
                 socket.gethostname(), port, GUI_AUTH_TOKEN,
