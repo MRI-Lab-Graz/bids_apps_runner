@@ -233,4 +233,6 @@
   }
 
   global.initStepBar = initStepBar;
+  // Without this, window.stepBar is the <div id="stepBar"> until the bar exists.
+  global.stepBar = null;
 })(window);
