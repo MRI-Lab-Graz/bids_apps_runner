@@ -54,8 +54,12 @@ which setup already does. The script also gains one test: a given folder must
 contain an executable `datalad`. Without it a wrong folder silently falls
 back to the server's own DataLad and passes.
 
-The server's address comes from the loaded project's output URL. With no
-project loaded, or no server URL, the button is disabled and says why.
+The server's address is the site's configured remote host (the one project
+output URLs are built from), so no project needs to be loaded. With no server
+configured, the button reports that. An empty field checks the folder setup
+would fall back to (`cluster.json`, else the server's own).
+*(Amended while planning: the first version took the address from the loaded
+project, which turned out to be unnecessary.)*
 
 **Instructions on failure:** the drawer shows the setup commands (the venv
 and `pip install datalad git-annex`) as text to copy. Nothing runs them.
