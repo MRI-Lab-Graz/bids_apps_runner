@@ -1,10 +1,13 @@
 """One machine-settings entry per cluster, and the server DataLad folder."""
 
 import json
+import subprocess
 
 import pytest
+from flask import Flask
 
 import prism_app_runner
+from gui import gui_machine_settings
 from gui.gui_machine_settings import machine_id, machine_overrides, valid_server_bin
 from test_cohort_storage_sync import client  # noqa: F401  (fixture)
 
@@ -89,3 +92,124 @@ def test_hand_edited_bad_folder_is_ignored(client, settings_file):
     data = client.get("/global_settings").get_json()
     assert data["machine_id"] == "slurm"
     assert data["effective"]["server_datalad_bin"] == ""
+
+
+SITE = {"remote_ssh_host": "data-server", "remote_base_path": "/srv/data"}
+
+
+@pytest.fixture
+def check(tmp_path, monkeypatch):
+    """POST the check route with a fake ssh; `.calls` holds what would have run."""
+    monkeypatch.delenv("PRISM_GUI_ON_NODE", raising=False)
+    monkeypatch.setattr(
+        gui_machine_settings.login_node_hygiene,
+        "compute_node_cmd",
+        lambda cmd, **kw: list(cmd),
+    )
+    calls = []
+    result = {"code": 0, "stderr": "", "raise": None}
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        if result["raise"]:
+            raise result["raise"]
+        return subprocess.CompletedProcess(cmd, result["code"], "", result["stderr"])
+
+    monkeypatch.setattr(gui_machine_settings.subprocess, "run", fake_run)
+
+    def post(folder, site=SITE, **fake):
+        result.update(fake)
+        app = Flask(__name__)
+        gui_machine_settings.register_machine_settings_routes(
+            app, base_dir=tmp_path, site=site
+        )
+        resp = app.test_client().post("/server_datalad/check", json={"folder": folder})
+        return resp.status_code, resp.get_json()
+
+    post.calls = calls
+    return post
+
+
+def test_check_ok(check):
+    status, data = check("/srv/u/bin")
+    assert status == 200
+    assert data["ok"] is True
+    assert (data["folder"], data["source"], data["host"]) == (
+        "/srv/u/bin",
+        "yours",
+        "data-server",
+    )
+    [(cmd, kw)] = check.calls
+    assert "BatchMode=yes" in cmd and "ConnectTimeout=15" in cmd
+    assert cmd[-6:] == ["data-server", "bash", "-s", "--", "/nonexistent", "/srv/u/bin"]
+    assert kw["timeout"] == 330
+    assert "datalad create" in kw["input"]
+
+
+def test_check_reports_precheck_lines(check):
+    status, data = check(
+        "/srv/u/bin",
+        code=1,
+        stderr="banner\nPRECHECK: no datalad there. Fix: a\nPRECHECK: b. Fix: c\n",
+    )
+    assert status == 200
+    assert data["ok"] is False
+    assert data["message"] == "no datalad there. Fix: a\nb. Fix: c"
+
+
+def test_check_failure_without_precheck_lines(check):
+    _, data = check("", code=1, stderr="srun: error: no nodes\n")
+    assert data["ok"] is False
+    assert data["message"] == "srun: error: no nodes"
+
+
+def test_check_unreachable(check):
+    _, data = check("", code=255, stderr="warning\nssh: connect refused\n")
+    assert data["ok"] is False
+    assert data["message"] == "Could not reach data-server: ssh: connect refused"
+
+
+def test_check_timeout(check):
+    status, data = check("", **{"raise": subprocess.TimeoutExpired("ssh", 330)})
+    assert status == 200
+    assert data["ok"] is False
+    assert data["message"] == "No answer from data-server"
+
+
+def test_check_empty_uses_cluster_json(check, tmp_path):
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "cluster.json").write_text(
+        json.dumps({"datalad": {"remote_bin": "/opt/dl/bin"}})
+    )
+    _, data = check("")
+    assert (data["folder"], data["source"]) == ("/opt/dl/bin", "cluster.json")
+    assert check.calls[0][0][-2:] == ["/nonexistent", "/opt/dl/bin"]
+
+
+def test_check_empty_without_cluster_json(check):
+    _, data = check("")
+    assert (data["folder"], data["source"]) == ("", "server")
+    assert check.calls[0][0][-2:] == ["--", "/nonexistent"]
+
+
+@pytest.mark.parametrize("folder", ["/a;rm", 5])
+def test_check_refuses_bad_folder_without_running(check, folder):
+    status, data = check(folder)
+    assert status == 400
+    assert data == {"error": gui_machine_settings.SERVER_BIN_ERROR}
+    assert check.calls == []
+
+
+def test_check_without_server(check):
+    status, data = check("", site={"remote_ssh_host": "", "remote_base_path": ""})
+    assert status == 200
+    assert data["ok"] is False
+    assert "PRISM_REMOTE_SSH_HOST" in data["message"]
+    assert "PRISM_REMOTE_BASE_PATH" in data["message"]
+    assert check.calls == []
+
+
+def test_check_route_is_registered():
+    assert "/server_datalad/check" in {
+        r.rule for r in prism_app_runner.app.url_map.iter_rules()
+    }

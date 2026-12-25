@@ -50,6 +50,7 @@ from gui.gui_auth_routes import register_auth_handlers
 from gui.gui_cohort_routes import register_cohort_routes
 from gui.gui_machine_settings import machine_id as _machine_id
 from gui.gui_machine_settings import machine_overrides as _machine_overrides
+from gui.gui_machine_settings import register_machine_settings_routes
 from gui.gui_machine_settings import valid_server_bin as _valid_server_bin
 from gui.gui_misc_routes import register_misc_routes
 from gui.gui_project_routes import register_project_config_handlers
@@ -1789,6 +1790,9 @@ register_run_routes(
     pilot_jobs_lock=PILOT_JOBS_LOCK,
     mark_gui_session_started=_mark_gui_session_started,
 )
+
+
+register_machine_settings_routes(app, base_dir=BASE_DIR, site=SITE)
 
 
 register_readiness_routes(
