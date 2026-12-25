@@ -1692,7 +1692,8 @@
             <button type="button" id="drawerSaveBtn" class="btn btn-sm btn-accent" onclick="saveAll()">Save</button>
             <button type="button" class="btn-close ms-0" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
-        <div class="offcanvas-body">
+        <!-- bottom padding: the floating Save button must not cover the last controls -->
+        <div class="offcanvas-body" style="padding-bottom: 8rem;">
                 <div class="text-muted small mb-3">
                     Save cross-platform defaults for this machine. New projects will use these defaults automatically.
                 </div>

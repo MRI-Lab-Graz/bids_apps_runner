@@ -71,7 +71,7 @@ def _check_server_bin(host: str, folder: str) -> str:
             timeout=330,
         )
     except subprocess.TimeoutExpired:
-        return f"No answer from {host}"
+        return f"No answer from {host} within 5 minutes (the cluster may be busy)"
     if done.returncode == 0:
         return ""
     lines = done.stderr.strip().splitlines() or [f"exit code {done.returncode}"]

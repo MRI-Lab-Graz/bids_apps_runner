@@ -173,7 +173,8 @@ def test_check_timeout(check):
     status, data = check("", **{"raise": subprocess.TimeoutExpired("ssh", 330)})
     assert status == 200
     assert data["ok"] is False
-    assert data["message"] == "No answer from data-server"
+    assert data["message"] == (
+        "No answer from data-server within 5 minutes (the cluster may be busy)")
 
 
 def test_check_empty_uses_cluster_json(check, tmp_path):

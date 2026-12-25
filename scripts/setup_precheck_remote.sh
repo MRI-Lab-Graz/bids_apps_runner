@@ -17,7 +17,7 @@ elif tmp=$(mktemp -d); then
     trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
     if ! out=$(datalad create "$tmp/probe" 2>&1 </dev/null); then
         problem "datalad cannot create a dataset on the server (${out##*$'\n'})" \
-            "repair the server's datalad, or set datalad.remote_bin to a working one"
+            "repair the server's datalad, or set 'DataLad folder on the server' (This machine, in the GUI) or datalad.remote_bin to a working one"
     fi
 else
     problem "cannot create a temporary directory on the server" "free space in its temp directory"

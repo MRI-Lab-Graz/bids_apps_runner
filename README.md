@@ -169,7 +169,7 @@ via `srun`, and the GUI shuts itself down after 30 minutes idle on a login node.
 
 ## Global Machine Settings (Cross-Platform)
 
-The GUI Projects tab now includes a **Machine Settings** section for host-dependent defaults.
+The **This machine** button in the GUI header opens **Machine Settings**: host-dependent defaults.
 
 By default, settings are auto-detected from the host OS and available tools:
 
@@ -189,6 +189,7 @@ What it controls:
 - default temp/work folder
 - default Docker repo/tag
 - default parallel jobs for new projects
+- **DataLad folder on the server**, used by cohort setup. Its **Check** button tests it; the app never installs anything.
 
 Where it is stored:
 
@@ -196,7 +197,7 @@ Where it is stored:
    - your data directory is `~/.bids_apps_runner` unless this checkout already holds your own `projects/` folder, or `PRISM_DATA_DIR` says otherwise (see [Setting it up for your site](#setting-it-up-for-your-site--as-another-user))
    - the file is created the first time you save Machine Settings in the GUI
 
-New projects inherit resolved defaults for the current host. Existing projects remain unchanged unless you explicitly apply settings from the GUI.
+New projects inherit resolved defaults for the current host; on a SLURM cluster all nodes share one entry. Existing projects remain unchanged unless you explicitly apply settings from the GUI.
 
 ## Command-line usage (scripting and automation)
 

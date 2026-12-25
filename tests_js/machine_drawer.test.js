@@ -21,6 +21,10 @@ describe('the machine settings drawer', () => {
         expect(doc.getElementById('machineSettingsToggleBtn')).toBeNull();
     });
 
+    it('leaves room below the last button for the floating Save button', () => {
+        expect(drawer.querySelector('.offcanvas-body').style.paddingBottom).toBe('8rem');
+    });
+
     it('the folder browser opens above it', () => {
         const z = Number(html.match(/#browseModal\s*\{[^}]*z-index:\s*(\d+)/)[1]);
         expect(z).toBeGreaterThan(1045);

@@ -8,6 +8,7 @@ out on a fresh `derivatives` branch). The study dataset is the parent of
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -94,13 +95,18 @@ def test_cohort_job_gets_the_extra_environment(tmp_path, monkeypatch):
 @pytest.mark.parametrize("setting,expected", [
     ("/u/bin", {"PRISM_REMOTE_BIN": "/u/bin"}), ("", None)])
 def test_setup_gets_the_users_folder(client, proj, monkeypatch, setting, expected):  # noqa: F811
-    seen = []
-    monkeypatch.setattr(cohort, "_run_cohort_async",
-                        lambda job_id, cmd, log_file, extra_env=None: seen.append(extra_env))
+    seen, started = [], threading.Event()
+
+    def stub(job_id, cmd, log_file, extra_env=None):
+        seen.append(extra_env)
+        started.set()
+
+    monkeypatch.setattr(cohort, "_run_cohort_async", stub)
     monkeypatch.setattr(prism_app_runner, "_get_effective_machine_settings",
                         lambda: {"server_datalad_bin": setting})
     r = client.post("/cohort/run", json={
         "command": "setup", "project_id": proj["id"], "pipeline_id": "default",
         "dry_run": True})
     assert r.status_code == 200, r.get_json()
+    assert started.wait(5)  # the route calls it on a thread
     assert seen == [expected]
