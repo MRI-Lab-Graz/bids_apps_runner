@@ -1780,6 +1780,15 @@
                     </div>
                 </div>
 
+                <div class="mb-3">
+                    <label class="form-label" for="machine_settings_server_datalad_bin">DataLad folder on the server</label>
+                    <div class="input-group">
+                        <input type="text" id="machine_settings_server_datalad_bin" class="form-control" placeholder="/home/you/datalad-venv/bin">
+                        <button type="button" id="serverDataladCheckBtn" class="btn btn-outline-secondary" onclick="checkServerDatalad()">Check</button>
+                    </div>
+                    <div id="serverDataladResult" class="small mt-2" aria-live="polite"></div>
+                </div>
+
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-outline-primary" onclick="applyMachineSettingsToRunnerForm()">
                         <i class="fas fa-magic me-1"></i>Apply to Runner Form
@@ -1850,6 +1859,8 @@
          cohort_panel.js's updateCohortDatasetDisplay(). See its own header
          comment. -->
     <script src="{{ url_for('static', filename='js/hpc_settings.js') }}"></script>
+    <!-- Machine drawer: form filling and the server DataLad check. -->
+    <script src="{{ url_for('static', filename='js/machine_settings.js') }}"></script>
     <!-- The one Save button: project and machine settings saves. -->
     <script src="{{ url_for('static', filename='js/save_actions.js') }}"></script>
     <!-- BIDS Dataset Source toggle (Local Folder vs Remote (SSH)) -- same
@@ -2287,44 +2298,6 @@
             notice.className = 'alert alert-info py-2 px-3 small mb-3';
             notice.innerHTML = `Active runs detected: <strong>${escapeHtml(genericParts.join('; '))}</strong>.`;
             notice.style.display = 'block';
-        }
-
-        function updateMachineSettingsStatus(message, isError = false) {
-            const statusEl = document.getElementById('machine_settings_status');
-            if (!statusEl) return;
-            statusEl.className = isError ? 'small text-danger mt-2' : 'small text-muted mt-2';
-            statusEl.textContent = message || '';
-        }
-
-        function populateMachineSettingsForm(data) {
-            globalMachineSettings = data;
-            const effective = (data && data.effective) || {};
-
-            const machineEl = document.getElementById('machine_settings_machine_id');
-            if (machineEl) machineEl.value = data.machine_id || '';
-
-            const resolvedEngine = effective.resolved_container_engine || effective.preferred_container_engine || 'apptainer';
-            const resolvedEl = document.getElementById('machine_settings_resolved_engine');
-            if (resolvedEl) resolvedEl.value = resolvedEngine;
-
-            document.getElementById('machine_settings_preferred_engine').value = effective.preferred_container_engine || 'auto';
-            document.getElementById('machine_settings_allow_apptainer').checked = effective.allow_apptainer !== false;
-            document.getElementById('machine_settings_allow_docker').checked = effective.allow_docker !== false;
-            document.getElementById('machine_settings_apptainer_folder').value = effective.default_apptainer_folder || '';
-            document.getElementById('machine_settings_apptainer_container').value = effective.default_apptainer_container || '';
-            document.getElementById('machine_settings_default_tmp_folder').value = effective.default_tmp_folder || '';
-            document.getElementById('machine_settings_default_templateflow_dir').value = effective.default_templateflow_dir || '';
-            document.getElementById('machine_settings_docker_repo').value = effective.default_docker_repo || '';
-            document.getElementById('machine_settings_docker_tag').value = effective.default_docker_tag || 'latest';
-            document.getElementById('machine_settings_default_jobs').value = effective.default_jobs || 1;
-
-            const path = data.path || 'configs/global_settings.json';
-            const osName = data.os || 'Unknown OS';
-            if (data.autodetected) {
-                updateMachineSettingsStatus(`Auto-detected defaults for ${osName}. Save once to persist in ${path}.`);
-            } else {
-                updateMachineSettingsStatus(`Settings file: ${path}`);
-            }
         }
 
         async function loadGlobalSettings() {

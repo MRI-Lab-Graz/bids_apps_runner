@@ -322,12 +322,13 @@ describe('getMachineSettingsPayloadFromForm', () => {
         type('machine_settings_apptainer_folder', ' /containers ');
         type('machine_settings_docker_tag', '');
         type('machine_settings_default_jobs', '4');
+        type('machine_settings_server_datalad_bin', ' /srv/u/bin ');
         $('machine_settings_allow_docker').checked = true;
         const payload = realMachinePayload();
         expect(payload).toMatchObject({
             default_apptainer_folder: '/containers', default_docker_tag: 'latest',
-            default_jobs: 4, allow_docker: true,
+            default_jobs: 4, allow_docker: true, server_datalad_bin: '/srv/u/bin',
         });
-        expect(Object.keys(payload)).toHaveLength(10);
+        expect(Object.keys(payload)).toHaveLength(11);
     });
 });

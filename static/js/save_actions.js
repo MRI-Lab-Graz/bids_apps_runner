@@ -180,6 +180,7 @@ function getMachineSettingsPayloadFromForm() {
         default_docker_repo: (document.getElementById('machine_settings_docker_repo').value || '').trim(),
         default_docker_tag: (document.getElementById('machine_settings_docker_tag').value || 'latest').trim() || 'latest',
         default_jobs: parseInt(document.getElementById('machine_settings_default_jobs').value, 10) || 1,
+        server_datalad_bin: (document.getElementById('machine_settings_server_datalad_bin').value || '').trim(),
     };
 }
 
