@@ -213,3 +213,25 @@ def test_check_route_is_registered():
     assert "/server_datalad/check" in {
         r.rule for r in prism_app_runner.app.url_map.iter_rules()
     }
+
+
+TRAILER = "srun: error: node1: task 0: Exited with exit code {}\n"
+
+
+@pytest.mark.parametrize(
+    "code, stderr, message",
+    [
+        (255, "ssh: refused\n", "Could not reach data-server: ssh: refused"),
+        (1, "bash: boom\n", "bash: boom"),
+        (2, "bash: boom\n", "bash: boom"),
+    ],
+)
+def test_check_ignores_srun_trailer(check, code, stderr, message):
+    _, data = check("", code=code, stderr=stderr + TRAILER.format(code))
+    assert data["message"] == message
+
+
+def test_check_keeps_srun_error_when_nothing_else(check):
+    stderr = "srun: error: Unable to allocate resources\n"
+    _, data = check("", code=1, stderr=stderr)
+    assert data["message"] == stderr.strip()

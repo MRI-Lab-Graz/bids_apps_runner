@@ -75,6 +75,9 @@ def _check_server_bin(host: str, folder: str) -> str:
     if done.returncode == 0:
         return ""
     lines = done.stderr.strip().splitlines() or [f"exit code {done.returncode}"]
+    # srun appends its own trailer after the command's error; keep it only if
+    # it is all there is (srun itself failed).
+    lines = [x for x in lines if not x.startswith("srun: ")] or lines
     if done.returncode == 255:
         return f"Could not reach {host}: {lines[-1]}"
     prefix = "PRECHECK: "
