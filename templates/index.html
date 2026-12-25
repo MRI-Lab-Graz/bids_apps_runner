@@ -128,7 +128,7 @@
         .utility-status { display: none; border-radius: 8px; padding: 12px 18px; min-height: 48px; font-weight: 600; }
         .utility-log { background: #0f172a; color: #f8fafc; border-radius: 10px; padding: 18px; border: 1px solid #1d2939; min-height: 180px; font-family: 'Consolas', 'Menlo', monospace; white-space: pre-wrap; overflow-y: auto; }
 
-        #browseModal { display:none; position:fixed; z-index:1000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter: blur(4px); }
+        #browseModal { display:none; position:fixed; z-index:1060; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter: blur(4px); }
         .modal-content-dir { background: white; margin: 5% auto; width: 90%; max-width: 850px; border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.2); height: 85vh; display: flex; flex-direction: column; }
         .modal-header-dir { padding: 20px 30px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; }
         .modal-body-dir { flex-grow: 1; overflow-y: auto; padding: 20px 30px; }
@@ -282,6 +282,10 @@
     <div id="system-status-pills" class="me-3" aria-label="System availability checks">
         <!-- System status badges will be injected here -->
     </div>
+    <button type="button" id="machineDrawerBtn" class="btn btn-sm btn-outline-secondary"
+            data-bs-toggle="offcanvas" data-bs-target="#machineDrawer" aria-controls="machineDrawer">
+        <i class="fas fa-server me-1"></i>This machine
+    </button>
 {% endblock %}
 
 {% block content %}
@@ -348,112 +352,6 @@
                         </div>
                     </div>
 
-                    <div class="border-top pt-3">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <h5 class="mb-0">Machine Settings <span class="badge text-bg-light scope-tag">machine</span></h5>
-                            <button type="button" id="machineSettingsToggleBtn" class="btn btn-sm btn-outline-secondary" onclick="toggleMachineSettingsBlock()">
-                                Show
-                            </button>
-                        </div>
-                        <div id="machineSettingsBody" style="display:none;">
-                        <div class="text-muted small mb-3">
-                            Save cross-platform defaults for this machine. New projects will use these defaults automatically.
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Current Machine ID</label>
-                                <input type="text" id="machine_settings_machine_id" class="form-control" readonly>
-                            </div>
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Effective Engine on This Host</label>
-                                <input type="text" id="machine_settings_resolved_engine" class="form-control" readonly>
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Preferred Container Engine</label>
-                                <select id="machine_settings_preferred_engine" class="form-select">
-                                    <option value="auto">Auto (best available)</option>
-                                    <option value="apptainer">Apptainer / Singularity</option>
-                                    <option value="docker">Docker</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4 mb-3 d-flex align-items-end">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="machine_settings_allow_apptainer" checked>
-                                    <label class="form-check-label" for="machine_settings_allow_apptainer">Allow Apptainer / Singularity</label>
-                                </div>
-                            </div>
-                            <div class="col-md-4 mb-3 d-flex align-items-end">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="machine_settings_allow_docker" checked>
-                                    <label class="form-check-label" for="machine_settings_allow_docker">Allow Docker</label>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Default Apptainer Images Folder</label>
-                                <div class="input-group">
-                                    <input type="text" id="machine_settings_apptainer_folder" class="form-control" placeholder="/path/to/containers">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_apptainer_folder')">...</button>
-                                </div>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Default Apptainer Container Image</label>
-                                <div class="input-group">
-                                    <input type="text" id="machine_settings_apptainer_container" class="form-control" placeholder="/path/to/image.sif">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="openFileBrowser('machine_settings_apptainer_container', ['.sif', '.simg'])">...</button>
-                                </div>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Default Jobs</label>
-                                <input type="number" id="machine_settings_default_jobs" class="form-control" min="1" value="1">
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Default Temp/Work Folder</label>
-                                <div class="input-group">
-                                    <input type="text" id="machine_settings_default_tmp_folder" class="form-control" placeholder="/path/to/temp">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_default_tmp_folder')">...</button>
-                                </div>
-                            </div>
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Default TemplateFlow Folder</label>
-                                <div class="input-group">
-                                    <input type="text" id="machine_settings_default_templateflow_dir" class="form-control" placeholder="/path/to/templateflow">
-                                    <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_default_templateflow_dir')">...</button>
-                                </div>
-                                <div class="form-text">Pre-fills the Templateflow field for every new project.</div>
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Default Docker Repository</label>
-                                <input type="text" id="machine_settings_docker_repo" class="form-control" placeholder="nipreps/fmriprep">
-                            </div>
-                            <div class="col-md-3 mb-3">
-                                <label class="form-label">Default Docker Tag</label>
-                                <input type="text" id="machine_settings_docker_tag" class="form-control" value="latest">
-                            </div>
-                        </div>
-
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-outline-primary" onclick="applyMachineSettingsToRunnerForm()">
-                                <i class="fas fa-magic me-1"></i>Apply to Runner Form
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="if (!refusedWhileLoading()) loadGlobalSettings()">
-                                <i class="fas fa-sync-alt me-1"></i>Reload
-                            </button>
-                        </div>
-                        <div id="machine_settings_status" class="small text-muted mt-2"></div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
@@ -1713,7 +1611,7 @@
     </div>
 
     <!-- Modals -->
-    <div id="configModal" style="display:none; position:fixed; z-index:1001; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter: blur(2px);">
+    <div id="configModal" style="display:none; position:fixed; z-index:1060; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter: blur(2px);">
         <div style="background:white; margin:10% auto; padding:30px; width:90%; max-width:500px; border-radius:12px; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
             <h4 class="mb-3">Select Configuration</h4>
             <div id="configList" style="max-height:300px; overflow-y:auto; margin-bottom: 20px; border: 1px solid #eee; border-radius: 8px;"></div>
@@ -1745,7 +1643,7 @@
         </div>
     </div>
 
-    <div id="tfModal" style="display:none; position:fixed; z-index:1001; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter: blur(2px);">
+    <div id="tfModal" style="display:none; position:fixed; z-index:1060; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.5); backdrop-filter: blur(2px);">
         <div style="background:white; margin:5% auto; padding:30px; width:90%; max-width:800px; border-radius:12px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); max-height: 80vh; display: flex; flex-direction: column;">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h4 class="mb-0">TemplateFlow Browser</h4>
@@ -1785,9 +1683,118 @@
         </div>
     </div>
 
+    <!-- Machine settings. Scroll on and backdrop off keep Bootstrap's focus
+         trap off, so the folder browser stays usable above the drawer. -->
+    <div class="offcanvas offcanvas-end" id="machineDrawer" tabindex="-1" aria-labelledby="machineDrawerTitle"
+         data-bs-scroll="true" data-bs-backdrop="false" style="--bs-offcanvas-width: 36rem;">
+        <div class="offcanvas-header border-bottom gap-2">
+            <h5 class="offcanvas-title me-auto" id="machineDrawerTitle">Machine Settings <span class="badge text-bg-light scope-tag">machine</span></h5>
+            <button type="button" id="drawerSaveBtn" class="btn btn-sm btn-accent" onclick="saveAll()">Save</button>
+            <button type="button" class="btn-close ms-0" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+                <div class="text-muted small mb-3">
+                    Save cross-platform defaults for this machine. New projects will use these defaults automatically.
+                </div>
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Settings apply to</label>
+                        <input type="text" id="machine_settings_machine_id" class="form-control" readonly>
+                    </div>
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Effective Engine on This Host</label>
+                        <input type="text" id="machine_settings_resolved_engine" class="form-control" readonly>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Preferred Container Engine</label>
+                        <select id="machine_settings_preferred_engine" class="form-select">
+                            <option value="auto">Auto (best available)</option>
+                            <option value="apptainer">Apptainer / Singularity</option>
+                            <option value="docker">Docker</option>
+                        </select>
+                    </div>
+                    <div class="col-12 mb-3 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="machine_settings_allow_apptainer" checked>
+                            <label class="form-check-label" for="machine_settings_allow_apptainer">Allow Apptainer / Singularity</label>
+                        </div>
+                    </div>
+                    <div class="col-12 mb-3 d-flex align-items-end">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="machine_settings_allow_docker" checked>
+                            <label class="form-check-label" for="machine_settings_allow_docker">Allow Docker</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Apptainer Images Folder</label>
+                        <div class="input-group">
+                            <input type="text" id="machine_settings_apptainer_folder" class="form-control" placeholder="/path/to/containers">
+                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_apptainer_folder')">...</button>
+                        </div>
+                    </div>
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Apptainer Container Image</label>
+                        <div class="input-group">
+                            <input type="text" id="machine_settings_apptainer_container" class="form-control" placeholder="/path/to/image.sif">
+                            <button type="button" class="btn btn-outline-secondary" onclick="openFileBrowser('machine_settings_apptainer_container', ['.sif', '.simg'])">...</button>
+                        </div>
+                    </div>
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Jobs</label>
+                        <input type="number" id="machine_settings_default_jobs" class="form-control" min="1" value="1">
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Temp/Work Folder</label>
+                        <div class="input-group">
+                            <input type="text" id="machine_settings_default_tmp_folder" class="form-control" placeholder="/path/to/temp">
+                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_default_tmp_folder')">...</button>
+                        </div>
+                    </div>
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default TemplateFlow Folder</label>
+                        <div class="input-group">
+                            <input type="text" id="machine_settings_default_templateflow_dir" class="form-control" placeholder="/path/to/templateflow">
+                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowser('machine_settings_default_templateflow_dir')">...</button>
+                        </div>
+                        <div class="form-text">Pre-fills the Templateflow field for every new project.</div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Docker Repository</label>
+                        <input type="text" id="machine_settings_docker_repo" class="form-control" placeholder="nipreps/fmriprep">
+                    </div>
+                    <div class="col-12 mb-3">
+                        <label class="form-label">Default Docker Tag</label>
+                        <input type="text" id="machine_settings_docker_tag" class="form-control" value="latest">
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-primary" onclick="applyMachineSettingsToRunnerForm()">
+                        <i class="fas fa-magic me-1"></i>Apply to Runner Form
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="if (!refusedWhileLoading()) loadGlobalSettings()">
+                        <i class="fas fa-sync-alt me-1"></i>Reload
+                    </button>
+                </div>
+                <div id="machine_settings_status" class="small text-muted mt-2"></div>
+        </div>
+    </div>
+
     <!-- One Save button and the status message, outside the tab panels so both
          show on every tab; sits above .runner-action-bar. -->
-    <div style="position:fixed; right:1rem; bottom:5rem; z-index:999; display:flex; flex-direction:column; align-items:flex-end; gap:.5rem;">
+    <div style="position:fixed; right:1rem; bottom:5rem; z-index:1050; display:flex; flex-direction:column; align-items:flex-end; gap:.5rem;">
         <div id="statusAlert" style="display:none; max-width:24rem; padding: 15px; border-radius: 8px; text-align: center; font-weight: 600;"></div>
         <button type="button" id="saveBtn" class="btn btn-accent shadow" onclick="saveAll()">Save</button>
     </div>
@@ -2287,19 +2294,6 @@
             if (!statusEl) return;
             statusEl.className = isError ? 'small text-danger mt-2' : 'small text-muted mt-2';
             statusEl.textContent = message || '';
-        }
-
-        function toggleMachineSettingsBlock(forceState = null) {
-            const body = document.getElementById('machineSettingsBody');
-            const btn = document.getElementById('machineSettingsToggleBtn');
-            if (!body || !btn) return;
-
-            const shouldShow = typeof forceState === 'boolean'
-                ? forceState
-                : body.style.display === 'none';
-
-            body.style.display = shouldShow ? 'block' : 'none';
-            btn.textContent = shouldShow ? 'Hide' : 'Show';
         }
 
         function populateMachineSettingsForm(data) {

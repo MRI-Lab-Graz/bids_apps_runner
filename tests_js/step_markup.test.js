@@ -97,7 +97,7 @@ describe('Run App step markup', () => {
             'Save for This Machine', 'onclick="saveMachineSettings', 'Click "Save Only"']) {
             expect(html, s).not.toContain(s);
         }
-        expect(html.match(/onclick="saveAll\(\)"/g)).toHaveLength(1);
+        expect(html.match(/onclick="saveAll\(\)"/g)).toHaveLength(2);   // floating and drawer
         expect(html.match(/onclick="handleSaveAndRun\(true\)"/g)).toHaveLength(1);
         expect(html.indexOf('js/save_actions.js')).toBeGreaterThan(html.indexOf('js/save_state.js'));
     });
@@ -107,9 +107,12 @@ describe('Run App step markup', () => {
         expect(new Set(tags)).toEqual(new Set(['machine', 'project', 'this run']));
     });
 
-    it('keeps the Save button below the dialogs', () => {
+    it('keeps the Save button above the drawer and below the dialogs', () => {
         const z = Number(doc.getElementById('saveBtn').parentElement.style.zIndex);
-        expect(z).toBeLessThan(1000);
+        expect(z).toBeGreaterThan(1045);   // Bootstrap offcanvas
+        const browse = Number(html.match(/#browseModal\s*\{[^}]*z-index:\s*(\d+)/)[1]);
+        const dialogs = ['configModal', 'tfModal', 'reportModal'].map((id) => Number(doc.getElementById(id).style.zIndex));
+        [browse, ...dialogs].forEach((d) => expect(d).toBeGreaterThan(z));
     });
 
     it('leaves project dirtiness in project_loader.js to saveState', () => {

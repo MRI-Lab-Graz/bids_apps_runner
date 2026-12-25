@@ -15,6 +15,7 @@ let onProjectDirty;
 beforeEach(() => {
     document.body.innerHTML = `
         <button id="saveBtn"></button>
+        <button id="drawerSaveBtn"></button>
         <form id="runnerForm">
             <input id="jobs" type="number" value="1">
             <input id="dry" class="runner-opt" type="checkbox">
@@ -55,6 +56,18 @@ describe('saveState', () => {
         expect(saveState.count()).toBe(0);
         expect(btn().textContent).toBe('Saved');
         expect(btn().disabled).toBe(true);
+    });
+
+    it('both Save buttons show the same state', () => {
+        set('machine_settings_docker_repo', 'repo');
+        expect(btn().textContent).toBe('Save (1)');
+        expect($('drawerSaveBtn').textContent).toBe('Save (1)');
+        expect($('drawerSaveBtn').disabled).toBe(false);
+        set('machine_settings_docker_repo', '');
+        expect(btn().textContent).toBe('Saved');
+        expect($('drawerSaveBtn').textContent).toBe('Saved');
+        expect(btn().disabled).toBe(true);
+        expect($('drawerSaveBtn').disabled).toBe(true);
     });
 
     it('ignores this-run fields', () => {

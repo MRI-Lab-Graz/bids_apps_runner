@@ -84,14 +84,14 @@
     }
 
     function refresh() {
-        const btn = document.getElementById('saveBtn');
-        if (btn) {
+        // The floating button and the one in the machine drawer.
+        document.querySelectorAll('#saveBtn, #drawerSaveBtn').forEach((btn) => {
             const n = count();
             const hasProject = hooks.hasProject();
             const idle = n ? `Save (${n})` : (hasProject ? 'Saved' : 'Save');
             btn.textContent = loading() ? 'Loading…' : idle;
             btn.disabled = loading() || (!n && hasProject);
-        }
+        });
         hooks.onProjectDirty(projectDirty());
         window.stepBar?.refreshClient();
     }
