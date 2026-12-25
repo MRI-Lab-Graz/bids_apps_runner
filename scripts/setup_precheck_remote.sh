@@ -9,8 +9,11 @@ study="$1"
 bad=0
 problem() { echo "PRECHECK: $1. Fix: $2" >&2; bad=1; }
 
-# Can datalad really create a dataset here?
-if tmp=$(mktemp -d); then
+# Can datalad really create a dataset here? A folder that was given must hold it:
+# otherwise the one on PATH answers and the setting is silently ignored.
+if [[ -n "${2:-}" && ! ( -f "$2/datalad" && -x "$2/datalad" ) ]]; then
+    problem "no datalad in $2" "give the bin folder of a DataLad install, or leave it empty"
+elif tmp=$(mktemp -d); then
     trap 'chmod -R u+w "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
     if ! out=$(datalad create "$tmp/probe" 2>&1 </dev/null); then
         problem "datalad cannot create a dataset on the server (${out##*$'\n'})" \

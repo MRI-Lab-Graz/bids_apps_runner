@@ -254,7 +254,9 @@ resolve_config() {
     # Cluster facts (configs/cluster.json); a study config only overrides.
     local cluster_file="${CLUSTER_CONFIG:-${SCRIPT_DIR}/../configs/cluster.json}"
     cluster_cfg() { [[ ! -f "$cluster_file" ]] || jq -r "$1 // empty | if type == \"array\" then join(\",\") else . end" "$cluster_file"; }
+    # PRISM_REMOTE_BIN is the GUI user's own folder (machine setting).
     REMOTE_BIN="$(jq -r '.datalad.remote_bin // ""' "$CONFIG")"
+    [[ -n "$REMOTE_BIN" ]] || REMOTE_BIN="${PRISM_REMOTE_BIN:-}"
     [[ -n "$REMOTE_BIN" ]] || REMOTE_BIN="$(cluster_cfg '.datalad.remote_bin')"
     # Nodes no job of this cohort may land on (broken mounts etc.). Exported so
     # every sbatch -- array, finish, chained batches -- honours it.

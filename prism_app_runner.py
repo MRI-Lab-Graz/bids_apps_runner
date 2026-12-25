@@ -1720,6 +1720,7 @@ register_cohort_routes(
     load_project=ProjectManager.load_project,
     extract_runtime_config=_extract_runtime_config,
     derive_cohort_config=_derive_cohort_config,
+    server_datalad_bin=lambda: _get_effective_machine_settings()["server_datalad_bin"],
 )
 
 

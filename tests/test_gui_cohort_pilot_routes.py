@@ -193,7 +193,7 @@ def test_verify_refused_unless_needs_verify(client, proj, monkeypatch):
 def launched(monkeypatch):
     cmds = []
     monkeypatch.setattr(cohort, "_run_cohort_async",
-                        lambda job_id, cmd, log_file: cmds.append(cmd))
+                        lambda job_id, cmd, log_file, extra_env=None: cmds.append(cmd))
     return cmds
 
 

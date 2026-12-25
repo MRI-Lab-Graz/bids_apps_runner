@@ -208,7 +208,12 @@ def _setup_marker(cohort_cfg: dict[str, Any]) -> tuple[bool, str]:
     return True, f"Set up {lines[0]}."
 
 
-def _run_cohort_async(job_id: str, cmd: list[str], log_file: Path) -> None:
+def _run_cohort_async(
+    job_id: str,
+    cmd: list[str],
+    log_file: Path,
+    extra_env: dict[str, str] | None = None,
+) -> None:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with _cohort_jobs_lock:
         _cohort_jobs[job_id]["status"] = "running"
@@ -220,6 +225,7 @@ def _run_cohort_async(job_id: str, cmd: list[str], log_file: Path) -> None:
         local_bin = str(Path.home() / ".local" / "bin")
         if local_bin not in env.get("PATH", ""):
             env["PATH"] = local_bin + ":" + env.get("PATH", "")
+        env.update(extra_env or {})
         with open(log_file, "w") as lf:
             process = subprocess.Popen(
                 cmd,
@@ -256,6 +262,7 @@ def register_cohort_routes(
     load_project: Callable[[str], dict[str, Any] | None],
     extract_runtime_config: Callable[[dict[str, Any], str | None], dict[str, Any]],
     derive_cohort_config: Callable[..., dict[str, Any]],
+    server_datalad_bin: Callable[[], str] = lambda: "",
 ) -> None:
     cohort_script = base_dir / "scripts" / "submit_bids_cohort.sh"
 
@@ -860,8 +867,12 @@ def register_cohort_routes(
                 "finished_at": None,
             }
 
+        server_bin = server_datalad_bin()
+        extra_env = {"PRISM_REMOTE_BIN": server_bin} if server_bin else None
         threading.Thread(
-            target=_run_cohort_async, args=(job_id, cmd, log_file), daemon=True
+            target=_run_cohort_async,
+            args=(job_id, cmd, log_file, extra_env),
+            daemon=True,
         ).start()
 
         resp = {

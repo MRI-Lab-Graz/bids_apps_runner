@@ -141,3 +141,11 @@ def test_remote_bin_is_used(study, precheck, tmp_path):
     good = _datalad(tmp_path / "venv", WORKING)
     r = precheck(study.path, good)
     assert r.returncode == 0, r.stderr
+
+
+def test_refuses_a_folder_without_datalad(study, precheck, tmp_path, tmpdir_env):
+    (tmp_path / "empty").mkdir()
+    r = precheck(study.path, tmp_path / "empty")  # a working one is on PATH
+    assert r.returncode == 1 and "no datalad in" in r.stderr and "Fix:" in r.stderr
+    assert "cannot create a dataset" not in r.stderr
+    assert list(tmpdir_env.iterdir()) == []
