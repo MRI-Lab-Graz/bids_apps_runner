@@ -7,6 +7,11 @@ from typing import Any, Callable
 
 from flask import jsonify, request
 
+from gui.gui_machine_settings import (
+    SERVER_BIN_ERROR,
+    machine_overrides,
+    valid_server_bin,
+)
 from gui_node import gui_on_node
 
 
@@ -200,7 +205,7 @@ def register_system_routes(
                     "autodetected": not settings_file_exists,
                     "effective": effective,
                     "default": doc.get("default", {}),
-                    "machine_override": doc.get("machines", {}).get(machine_id, {}),
+                    "machine_override": machine_overrides(doc, machine_id),
                     "system": deps,
                     "path": str(global_settings_path),
                     "gui_on_node": gui_on_node(),
@@ -220,6 +225,10 @@ def register_system_routes(
         if not isinstance(settings, dict):
             return jsonify({"error": "settings must be a JSON object"}), 400
 
+        server_bin = str(settings.get("server_datalad_bin") or "").strip()
+        if not valid_server_bin(server_bin):
+            return jsonify({"error": SERVER_BIN_ERROR}), 400
+
         cleaned = sanitize_machine_settings(settings)
         machine_id = current_machine_id()
         doc = read_global_settings_doc()
@@ -227,7 +236,11 @@ def register_system_routes(
             doc["default"].update(cleaned)
         elif scope == "machine":
             doc.setdefault("machines", {})
-            doc["machines"][machine_id] = cleaned
+            # merge: keys the form does not send must survive a save
+            doc["machines"][machine_id] = {
+                **machine_overrides(doc, machine_id),
+                **cleaned,
+            }
         else:
             return jsonify({"error": "scope must be 'machine' or 'default'"}), 400
 

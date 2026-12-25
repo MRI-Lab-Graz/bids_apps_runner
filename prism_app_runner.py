@@ -48,6 +48,9 @@ _apply_site_env_files(os.environ, Path(__file__).resolve().parent, Path.home())
 
 from gui.gui_auth_routes import register_auth_handlers
 from gui.gui_cohort_routes import register_cohort_routes
+from gui.gui_machine_settings import machine_id as _machine_id
+from gui.gui_machine_settings import machine_overrides as _machine_overrides
+from gui.gui_machine_settings import valid_server_bin as _valid_server_bin
 from gui.gui_misc_routes import register_misc_routes
 from gui.gui_project_routes import register_project_config_handlers
 from gui.gui_projects import ProjectStore
@@ -169,11 +172,9 @@ PUBLIC_ENDPOINTS = {"/health", "/login"}
 
 
 def _current_machine_id():
-    """Return a stable machine identifier for per-host settings overrides."""
-    system_name = (platform.system() or "unknown").strip().lower()
-    host_name = (platform.node() or "unknown").strip().lower()
-    machine_id = f"{system_name}:{host_name}"
-    return re.sub(r"\s+", "_", machine_id)
+    """Return the settings-override key: one per cluster, else one per host."""
+    on_slurm = shutil.which("sbatch") is not None or gui_on_node()
+    return _machine_id(platform.system(), platform.node(), on_slurm)
 
 
 def _default_machine_settings():
@@ -196,6 +197,8 @@ def _default_machine_settings():
         # the dedicated container-build repo pushes finished .sif files --
         # not a local path like the other apptainer_* settings above.
         "remote_container_path": "",
+        # Folder holding datalad on the DataLad server, for a per-user install.
+        "server_datalad_bin": "",
     }
 
 
@@ -233,6 +236,11 @@ def _sanitize_machine_settings(raw):
     ):
         if key in raw:
             cleaned[key] = str(raw.get(key) or "").strip()
+
+    if "server_datalad_bin" in raw:
+        server_bin = str(raw.get("server_datalad_bin") or "").strip()
+        if _valid_server_bin(server_bin):
+            cleaned["server_datalad_bin"] = server_bin
 
     if "default_jobs" in raw:
         try:
@@ -383,8 +391,9 @@ def _get_effective_machine_settings(machine_id=None, dependencies=None):
 
     effective = copy.deepcopy(defaults)
     effective.update(_sanitize_machine_settings(doc.get("default", {})))
-    machine_overrides = doc.get("machines", {}).get(machine_key, {})
-    effective.update(_sanitize_machine_settings(machine_overrides))
+    effective.update(
+        _sanitize_machine_settings(_machine_overrides(doc, machine_key))
+    )
 
     effective["resolved_container_engine"] = _resolve_container_engine(
         effective.get("preferred_container_engine", "auto"),
